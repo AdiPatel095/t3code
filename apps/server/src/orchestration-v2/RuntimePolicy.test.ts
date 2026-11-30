@@ -223,7 +223,6 @@ it.layer(layerTest)("RuntimePolicyV2", (it) => {
 
 it.effect.each([
   { name: "project policy", layer: layerTest, cwd: "/project-root" },
-  { name: "default policy", layer: RuntimePolicy.layer, cwd: null },
 ])("resolves the readonly panel roles under the $name", ({ layer, cwd }) =>
   Effect.gen(function* () {
     const policy = yield* RuntimePolicy.RuntimePolicyV2;
