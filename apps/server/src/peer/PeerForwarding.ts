@@ -104,7 +104,7 @@ export const refusesBeforePosition = (failure: {
 }) => failure.code === "invalid_request" && BEFORE_POSITION_REFUSAL.test(failure.message);
 
 // A peer on a build without `t3_panel` answers that the tool does not exist.
-export const PANEL_TOOL_MISSING = "Tool 't3_panel' not found";
+const PANEL_TOOL_MISSING = "Tool 't3_panel' not found";
 const panelToolMissing = (failure: OrchestratorMcpFailure) =>
   failure.code === "invalid_request" && failure.message === PANEL_TOOL_MISSING;
 

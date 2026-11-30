@@ -1459,7 +1459,7 @@ const layerWorkflowToolkit = toolkitRegistration(WorkflowToolkit, WorkflowHandle
 
 export const layerMessageToolkit = toolkitRegistration(MessageToolkit, MessageHandlers.layer);
 
-export const layerPanelToolkit = toolkitRegistration(PanelToolkit, PanelHandlers.layer).pipe(
+const layerPanelToolkit = toolkitRegistration(PanelToolkit, PanelHandlers.layer).pipe(
   Layer.provide(PanelMcpService.layer),
 );
 

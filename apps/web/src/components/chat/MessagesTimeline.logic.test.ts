@@ -5479,7 +5479,7 @@ describe("panel transcript rows", () => {
       "Round 1 of 1",
       "panel-speaker",
       "Partial reply",
-      "Sol was stopped after 2 minutes",
+      "Sol was stopped after 60 minutes",
       "A follow-up",
     ]);
     expect(rows.find((row) => row.kind === "panel-speaker")).toMatchObject({ speaker });
