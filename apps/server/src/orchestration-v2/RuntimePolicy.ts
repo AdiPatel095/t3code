@@ -81,7 +81,7 @@ export class RuntimePolicyV2 extends Context.Service<RuntimePolicyV2, RuntimePol
   "t3/orchestration-v2/RuntimePolicy/RuntimePolicyV2",
 ) {}
 
-function withPanelPolicy(
+export function withPanelPolicy(
   policy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
   input: Parameters<RuntimePolicyV2Shape["resolve"]>[0],
 ): ProviderAdapter.ProviderAdapterV2RuntimePolicy {

@@ -332,11 +332,16 @@ export function layerWithRegistry<Error>(
       ).pipe(Effect.orDie);
       return {
         resolve: (input) =>
-          Effect.succeed({
-            runtimeMode: input.thread.runtimeMode,
-            interactionMode: input.thread.interactionMode,
-            cwd: input.thread.worktreePath ?? workspace,
-          }),
+          Effect.succeed(
+            RuntimePolicy.withPanelPolicy(
+              {
+                runtimeMode: input.thread.runtimeMode,
+                interactionMode: input.thread.interactionMode,
+                cwd: input.thread.worktreePath ?? workspace,
+              },
+              input,
+            ),
+          ),
       };
     }),
   );

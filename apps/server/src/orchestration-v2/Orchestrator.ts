@@ -1951,6 +1951,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const holdRunAwaitingCapture = Effect.fn("Orchestrator.holdRunAwaitingCapture")(function* (
     projection: OrchestrationV2ThreadProjection,
   ) {
+    // Panel turns are read-only, so their captures never order the next turn.
+    if (projection.thread.panel !== undefined) return projection;
     const latest = latestStartedRun(projection.runs);
     if (latest === undefined || !(yield* awaitsCheckpointCapture(latest))) return projection;
     return {

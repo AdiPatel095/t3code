@@ -1193,6 +1193,8 @@ it.effect(
             command.type,
           );
         }
+        // A fork waits for the parent's turn-end capture.
+        yield* (yield* EffectWorker.OrchestrationEffectWorkerV2).drain();
         const ordinaryFork = yield* threads.dispatch({
           ...fork,
           type: "thread.fork",

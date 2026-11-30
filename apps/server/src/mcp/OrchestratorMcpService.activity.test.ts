@@ -456,7 +456,7 @@ effectIt.effect(
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
       const scope = { ...makeScope(), thread: undefined };
       const read = { threadId: parentThreadId, limit: 1 };
-      const first = yield* service.readThread(scope, read);
+      const first = yield* service.readThread(scope, { ...read, afterPosition: -1 });
       expect(first.items.map((item) => item.text)).toEqual(["The topic"]);
       const reply = yield* service.readThread(scope, {
         ...read,
