@@ -109,6 +109,9 @@ import {
 import * as HtmlHandlers from "./toolkits/html/handlers.ts";
 import { MessageToolkit } from "./toolkits/message/tools.ts";
 import * as MessageHandlers from "./toolkits/message/handlers.ts";
+import * as PanelHandlers from "./toolkits/panel/handlers.ts";
+import { PanelToolkit } from "./toolkits/panel/tools.ts";
+import * as PanelMcpService from "./PanelMcpService.ts";
 import { HtmlPreviewTool, HtmlPreviewToolkit, HtmlRenderToolkit } from "./toolkits/html/tools.ts";
 import { MCP_HTTP_PATH } from "../httpCors.ts";
 import { requestUrl } from "../requestUrl.ts";
@@ -1033,6 +1036,7 @@ const HANDOFF_TOOLS: ReadonlySet<string> = new Set([
   "t3_thread_launch",
   "t3_thread_send",
   "t3_thread_send_attachments",
+  "t3_panel",
   "schedule_task",
   "run_scheduled_task_now",
 ]);
@@ -1455,6 +1459,10 @@ const layerWorkflowToolkit = toolkitRegistration(WorkflowToolkit, WorkflowHandle
 
 export const layerMessageToolkit = toolkitRegistration(MessageToolkit, MessageHandlers.layer);
 
+export const layerPanelToolkit = toolkitRegistration(PanelToolkit, PanelHandlers.layer).pipe(
+  Layer.provide(PanelMcpService.layer),
+);
+
 const layerWorktreeToolkitRegistration = toolkitRegistration(
   WorktreeToolkit,
   WorktreeHandlers.layer,
@@ -1561,6 +1569,7 @@ export const layerTools = Layer.mergeAll(
   layerDeviceToolkit,
   layerHtmlToolkit,
   layerMessageToolkit,
+  layerPanelToolkit,
 );
 
 const layerToolExposure = Layer.effect(

@@ -1,5 +1,6 @@
 import {
   type EnvironmentId,
+  isDelegatedAppThread,
   type OrchestrationV2LinkOrigin,
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
@@ -341,6 +342,40 @@ export const afterForwarding = <P, A, E, R, E2, R2>(
     remoteCheckOf(declaration) as RemoteCheck<P> | undefined,
     forwarded,
   );
+
+const assertTopLevelCaller = Effect.fn("McpToolAccess.assertTopLevelCaller")(function* (
+  message: string,
+) {
+  const caller = yield* loadCaller();
+  const shell = caller.caller;
+  if (
+    shell !== undefined &&
+    (shell.panel !== undefined || shell.lineage.sideChat === true || isDelegatedAppThread(shell))
+  ) {
+    return yield* new OrchestratorMcpFailure({ code: "capability_denied", message });
+  }
+});
+
+/**
+ * `declaration`, refused first, here and before forwarding, when the calling thread is
+ * a panel, a side chat or a delegated thread. Outside clients pass.
+ */
+export const topLevelCallersOnly = <P, A, E, R>(
+  declaration: Declaration<(params: P) => Effect.Effect<A, E, R>>,
+  message: string,
+) => {
+  const remote = remoteCheckOf(declaration) as RemoteCheck<P> | undefined;
+  return declare(
+    (params: P) =>
+      assertTopLevelCaller(message).pipe(
+        Effect.andThen(checkedHandler(declaration)(params)),
+      ) as Effect.Effect<A, E | OrchestratorMcpFailure, R | Effect.Services<typeof writingCaller>>,
+    remote === undefined
+      ? undefined
+      : (params: P) => assertTopLevelCaller(message).pipe(Effect.andThen(remote(params))),
+    forwardedOf(declaration) as Forwarded<P, A, E | OrchestratorMcpFailure, R> | undefined,
+  );
+};
 
 const fullAccessRequired =
   "Changing projects or environment settings needs a live full-access/default calling thread or a full-access client.";

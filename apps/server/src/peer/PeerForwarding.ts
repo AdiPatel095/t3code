@@ -103,6 +103,11 @@ export const refusesBeforePosition = (failure: {
   readonly message: string;
 }) => failure.code === "invalid_request" && BEFORE_POSITION_REFUSAL.test(failure.message);
 
+// A peer on a build without `t3_panel` answers that the tool does not exist.
+export const PANEL_TOOL_MISSING = "Tool 't3_panel' not found";
+const panelToolMissing = (failure: OrchestratorMcpFailure) =>
+  failure.code === "invalid_request" && failure.message === PANEL_TOOL_MISSING;
+
 /** A newest-page read, retried as the peer always served it when the peer refuses the cursor. */
 export const readNewestOrRetry = Effect.fn("PeerForwarding.readNewestOrRetry")(function* <A>(
   read: (args: unknown) => Effect.Effect<A, OrchestratorMcpFailure>,
@@ -281,7 +286,21 @@ const make = Effect.gen(function* () {
       : newest === undefined
         ? forwardTool(params)
         : readNewestOrRetry(forwardTool, newest, params);
-    return Effect.andThen(requireEnabled, forwarded);
+    return Effect.andThen(
+      requireEnabled,
+      tool.name === "t3_panel"
+        ? forwarded.pipe(
+            Effect.catchIf(panelToolMissing, () =>
+              Effect.fail(
+                new OrchestratorMcpFailure({
+                  code: "invalid_request",
+                  message: "The linked environment does not have `t3_panel`. Update T3 Code there.",
+                }),
+              ),
+            ),
+          )
+        : forwarded,
+    );
   };
 
   /**
