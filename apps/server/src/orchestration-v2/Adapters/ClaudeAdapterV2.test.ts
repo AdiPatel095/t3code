@@ -629,7 +629,11 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
         }),
       );
 
-      const readOnlyTools = ["Read", "Glob", "Grep"];
+      // A panel's code agent also gets the web tools, which only read; nothing that writes.
+      const readOnlyTools =
+        role === "code_agent"
+          ? ["Read", "Glob", "Grep", "WebSearch", "WebFetch"]
+          : ["Read", "Glob", "Grep"];
       const expectedTools = role === "panelist" ? [] : readOnlyTools;
       const expectedAllowedTools = role === "panelist" ? undefined : readOnlyTools;
       const options = ClaudeAdapterV2.makeClaudeQueryOptions({

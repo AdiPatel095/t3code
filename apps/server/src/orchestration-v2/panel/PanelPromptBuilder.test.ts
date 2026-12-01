@@ -76,7 +76,7 @@ it("builds the panelist prompt with the speaking model, other handles and discus
     "You are Claude Opus 4.5 (@opus-4-5), taking part in a panel discussion inside T3 Code\nwith other AI models and a human user.",
   );
   expect(prompt).toContain(
-    "Participants:\n- @opus-4-5 — Claude Opus 4.5 (you)\n- @sol — Sol\n- @code — code agent: reads this project's code when asked",
+    "Participants:\n- @opus-4-5 — Claude Opus 4.5 (you)\n- @sol — Sol\n- @code — code agent: reads this project's code and searches the web when asked",
   );
   expect(prompt).toContain(
     "- The user started this discussion and can post at any time. Their messages take priority.",
@@ -89,7 +89,7 @@ it("builds the panelist prompt with the speaking model, other handles and discus
   );
   expect(prompt).toContain('- Address others by handle, for example "@sol".');
   expect(prompt).toContain(
-    '- If the discussion needs a fact from the project\'s code, put it on its own line starting with "@code" followed by a short, specific question.',
+    '- If the discussion needs a fact from the project\'s code or the web (a paper, a published figure, documentation), put it on its own line starting with "@code" followed by a short, specific question.',
   );
   expect(prompt).toContain(
     "- If you agree with where the discussion has landed and have nothing new to add, reply with exactly: PASS. If everyone passes, the discussion ends.",
@@ -181,9 +181,13 @@ it("shows the code agent only the asking reply's call-outs alongside the discuss
   expect(prompt).toContain("You are the code agent (@code) for a panel discussion inside T3 Code.");
   expect(prompt).toContain("Your working directory is the project's code.");
   expect(prompt).toContain(
-    "The panel cannot see the code; your summary is all they get, so make it self-contained.",
+    "The panel cannot see the code or the web; your summary is all they get, so make it self-contained.",
   );
-  expect(prompt).toContain("Use only tools that read: open files, search, list.");
+  expect(prompt).toContain(
+    "Use only tools that read: open files, search, list, web search and web fetch.",
+  );
+  expect(prompt).toContain("as the source URL for anything from the web");
+  expect(prompt).toContain("You can also search the web and fetch web pages.");
   expect(prompt).toContain("- Quote at most 3 lines of code in total.");
   expect(prompt).toContain("- Stay under 200 words.");
   expect(prompt).toContain('<message from="user">Where should we set the retry limit?</message>');

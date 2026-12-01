@@ -5148,7 +5148,13 @@ describe("OpenCodeAdapterV2", () => {
       sandboxPolicy,
     });
     const codeAgent = openCodePermissionRules({ ...panelPolicy, panel: { role: "code_agent" } });
-    assert.deepEqual(codeAgent, readOnly);
+    for (const action of ["read", "glob", "grep", "webfetch", "websearch"]) {
+      assert.equal(permissionAction(codeAgent, action), "allow");
+    }
+    for (const action of ["edit", "bash", "codesearch", "doom_loop", "unknown_plugin_tool"]) {
+      assert.equal(permissionAction(codeAgent, action), "deny");
+    }
+    assert.deepInclude(codeAgent, { permission: "read", pattern: "*.env", action: "deny" });
     const panelistPolicy = runtimePolicy("approval-required", {
       ...panelPolicy,
       panel: { role: "panelist" },

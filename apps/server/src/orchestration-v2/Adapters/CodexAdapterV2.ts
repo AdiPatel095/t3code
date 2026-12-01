@@ -1696,6 +1696,9 @@ export const CODEX_PANELIST_TOOL_OVERRIDES = {
   "tools.update_plan.enabled": false,
 } as const;
 
+/** A panel's code agent may search the web; Codex runs the search outside the read-only sandbox. */
+export const CODEX_PANEL_CODE_AGENT_TOOL_OVERRIDES = { web_search: "live" } as const;
+
 // request_secret can wait an hour; keep Codex's MCP timeout above that.
 const CODEX_T3_MCP_TOOL_TIMEOUT_SEC = 65 * 60;
 const CODEX_T3_MCP_SERVER = "t3-code";
@@ -1794,6 +1797,9 @@ function codexThreadRuntimeParams(input: {
             },
           }),
       ...(input.runtimePolicy?.panel?.role === "panelist" ? CODEX_PANELIST_TOOL_OVERRIDES : {}),
+      ...(input.runtimePolicy?.panel?.role === "code_agent"
+        ? CODEX_PANEL_CODE_AGENT_TOOL_OVERRIDES
+        : {}),
     },
   };
 }

@@ -764,6 +764,8 @@ export interface ClaudeAgentSdkQueryPresetTools {
 export type ClaudeAgentSdkQueryTools = ClaudeAgentSdkQueryToolList | ClaudeAgentSdkQueryPresetTools;
 
 export const CLAUDE_READ_ONLY_ALLOWED_TOOLS = ["Read", "Glob", "Grep"] as const;
+/** A panel's code agent also researches the web; both tools only read. */
+const CLAUDE_PANEL_CODE_AGENT_WEB_TOOLS = ["WebSearch", "WebFetch"] as const;
 
 function claudeAgentSdkQueryToolsForSdk(
   tools: ClaudeAgentSdkQueryTools,
@@ -3871,7 +3873,9 @@ export function claudeRuntimeQueryPolicyForRuntimePolicy(
     : requestedMode;
   const readOnlyTools =
     sandboxPolicyKindForClaudeRuntimePolicy(runtimePolicy) === "readOnly"
-      ? CLAUDE_READ_ONLY_ALLOWED_TOOLS
+      ? runtimePolicy.panel?.role === "code_agent"
+        ? [...CLAUDE_READ_ONLY_ALLOWED_TOOLS, ...CLAUDE_PANEL_CODE_AGENT_WEB_TOOLS]
+        : CLAUDE_READ_ONLY_ALLOWED_TOOLS
       : undefined;
   const panelist = runtimePolicy.panel?.role === "panelist";
   const tools = panelist ? [] : readOnlyTools;

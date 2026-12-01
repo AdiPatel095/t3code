@@ -475,6 +475,8 @@ const panelRules = (policy: RulesPolicy): ReadonlyArray<Rule> => {
           rule("read", "allow"),
           rule("glob", "allow"),
           rule("grep", "allow"),
+          rule("websearch", "allow"),
+          rule("webfetch", "allow"),
           { action: "read", resource: "*.env", effect: "deny" as const },
           { action: "read", resource: "*.env.*", effect: "deny" as const },
           { action: "read", resource: "*.env.example", effect: "allow" as const },

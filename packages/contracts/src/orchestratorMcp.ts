@@ -644,7 +644,7 @@ export const OrchestratorMcpPanelInput = Schema.Struct({
     ),
   ).annotate({
     description:
-      "start: answers the panel's code questions, read-only. Codex, Claude or OpenCode. Costs the most per turn: pick a small model.",
+      "start: answers the panel's questions from the code (read-only) and the web, with source URLs. Codex, Claude or OpenCode. Costs the most per turn: pick a small model.",
   }),
   rounds: Schema.optional(Schema.NullOr(OrchestratorMcpPanelRounds)).annotate({
     description: "start: rounds per run, 1 to 5. Default 2.",

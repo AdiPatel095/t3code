@@ -19,8 +19,8 @@ import type { PanelTranscriptEntry } from "./PanelTranscript.ts";
 const codeHandle = `@${PANEL_CODE_HANDLE}`;
 // oxlint-disable-next-line t3code/no-em-dash-copy -- Matches the specified provider prompt.
 const rosterSeparator = " — ";
-const codeRosterLine = `- ${codeHandle}${rosterSeparator}code agent: reads this project's code when asked`;
-const codeCalloutLine = `- If the discussion needs a fact from the project's code, put it on its own line starting with "${codeHandle}" followed by a short, specific question. The code agent answers with a summary before the next participant speaks. Ask only when the answer matters to the conclusion.`;
+const codeRosterLine = `- ${codeHandle}${rosterSeparator}code agent: reads this project's code and searches the web when asked`;
+const codeCalloutLine = `- If the discussion needs a fact from the project's code or the web (a paper, a published figure, documentation), put it on its own line starting with "${codeHandle}" followed by a short, specific question. The code agent answers with a summary before the next participant speaks. Ask only when the answer matters to the conclusion.`;
 const addressedEnding = "The user addressed you directly in their latest message. Answer it.";
 const trimMarker = "[…trimmed…]";
 const speakerPattern = /^(?:user|@[\p{L}\p{Nd}-]+)$/u;
@@ -99,11 +99,11 @@ function lookupPrompt(
   }
   return [
     `You are the code agent (${codeHandle}) for a panel discussion inside T3 Code.`,
-    "Your working directory is the project's code.",
+    "Your working directory is the project's code. You can also search the web and fetch web pages.",
     "",
-    `Answer the requests addressed to ${codeHandle} below with a short summary of what the code does. The panel cannot see the code; your summary is all they get, so make it self-contained.`,
-    "Use only tools that read: open files, search, list. Read only what you need to answer; do not survey the codebase.",
-    "- Summarize in plain prose or a short list; point to evidence as path/to/file.ext:LINE.",
+    `Answer the requests addressed to ${codeHandle} below with a short summary of what you found. The panel cannot see the code or the web; your summary is all they get, so make it self-contained.`,
+    "Use only tools that read: open files, search, list, web search and web fetch. Read only what you need to answer; do not survey the codebase.",
+    "- Summarize in plain prose or a short list; point to evidence as path/to/file.ext:LINE for code and as the source URL for anything from the web.",
     `- Quote at most ${PANEL_CODE_AGENT_QUOTE_LINES} lines of code in total.`,
     "- Report what the code says. Do not take sides in the discussion.",
     "- If you cannot find it, say so.",

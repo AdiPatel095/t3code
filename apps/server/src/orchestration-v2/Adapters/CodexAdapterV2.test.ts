@@ -3070,7 +3070,9 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         } satisfies ProviderAdapter.ProviderAdapterV2RuntimePolicy;
         const replayToolConfig = {
           ...CodexAdapterV2.CODEX_THREAD_CONFIG,
-          ...(role === "panelist" ? CodexAdapterV2.CODEX_PANELIST_TOOL_OVERRIDES : {}),
+          ...(role === "panelist"
+            ? CodexAdapterV2.CODEX_PANELIST_TOOL_OVERRIDES
+            : CodexAdapterV2.CODEX_PANEL_CODE_AGENT_TOOL_OVERRIDES),
         };
         const expectedToolConfig = {
           ...CodexAdapterV2.CODEX_THREAD_CONFIG,
@@ -3091,7 +3093,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
                 web_search: "disabled",
                 "tools.update_plan.enabled": false,
               }
-            : {}),
+            : { web_search: "live" }),
         };
         const preamble = codexReplayPreamble({
           nativeThreadId: `native-${scenario}`,

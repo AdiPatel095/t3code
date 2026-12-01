@@ -727,6 +727,13 @@ export function openCodePermissionRules(
     }
   }
 
+  // A panel's code agent researches the web; web tools only read.
+  if (!requiresApproval && runtimePolicy.panel?.role === "code_agent") {
+    for (const permission of ["webfetch", "websearch"] as const) {
+      rules.push({ permission, pattern: "*", action: "allow" });
+    }
+  }
+
   if (!requiresApproval && sandboxType === "readOnly") {
     const access = recordValue(sandboxPolicy, "access");
     if (recordString(access, "type") === "fullAccess") {
