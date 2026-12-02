@@ -3,6 +3,7 @@ import {
   managedRuntimeModeCeilingMessage,
   ModelSelection,
   OrchestrationV2AppThread,
+  type OrchestrationV2PanelParticipant,
   type OrchestrationV2PanelTurnKind,
   ProjectId,
   ProviderInstanceId,
@@ -74,6 +75,8 @@ export interface RuntimePolicyV2Shape {
     readonly thread: OrchestrationV2AppThread;
     readonly modelSelection: ModelSelection;
     readonly panelTurnKind?: OrchestrationV2PanelTurnKind;
+    /** The panel participant taking this turn; its `access` selects the code agent's run mode. */
+    readonly panelParticipant?: OrchestrationV2PanelParticipant;
   }) => Effect.Effect<ProviderAdapter.ProviderAdapterV2RuntimePolicy, RuntimePolicyV2Error>;
 }
 
