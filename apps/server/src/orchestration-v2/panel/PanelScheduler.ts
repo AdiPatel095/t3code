@@ -236,16 +236,20 @@ function withRoundForPost(state: OrchestrationV2PanelState): OrchestrationV2Pane
   if (active.every((participant) => queuedReplies.has(participant.id))) {
     return state;
   }
-  if (run.totalRounds >= PANEL_MAX_RUN_ROUNDS) return state;
-  const round = run.totalRounds + 1;
+  // The next round after the current one: after the final round, or after an all-PASS round ended
+  // the rounds early.
+  const round = run.round + 1;
+  if (round > PANEL_MAX_RUN_ROUNDS) return state;
   const lastQueued = state.queue.findLast(
     (turn) => turn.kind === "reply" && turn.askedBy === undefined,
   );
   const speaking = state.current?.kind === "reply" ? state.current.participantId : undefined;
   const order = speakingOrder(state, lastQueued?.participantId ?? speaking ?? state.cursor);
+  // The discussion reopens, so an earlier agreement and earlier final positions no longer hold.
+  const { stances: _stances, ...reopened } = run;
   return {
     ...state,
-    run: { ...run, totalRounds: round },
+    run: { ...reopened, totalRounds: Math.max(run.totalRounds, round), agreed: false },
     queue: [
       ...state.queue.filter((turn) => turn.kind !== "conclusion"),
       ...order.map((participant) => ({

@@ -311,6 +311,35 @@ describe("posts and lookups", () => {
     expect(recordPost(capped, post("capped", "More?")).state).toEqual(capped);
   });
 
+  it("reopens a run that everyone passed: the next round, and its positions decide agreement", () => {
+    let decision = openRunOfRounds(panel());
+    for (let turn = 0; turn < 3; turn++) decision = finish(decision, "passed");
+    expect(decision.next).toMatchObject({ kind: "conclusion", round: 1 });
+    expect(decision.state.run).toMatchObject({ round: 1, totalRounds: 2, agreed: true });
+
+    // A pause landed before the conclusion started; a post (or a new topic) then reopens the run.
+    const held = holdPanel(decision.state, decision.next!, "person");
+    const posted = recordPost(held, post("new-topic", "Now include level 3."));
+    expect(posted.state.run).toMatchObject({ totalRounds: 2, agreed: false });
+    expect(posted.state.run?.stances).toBeUndefined();
+    expect(
+      posted.state.queue.map(({ participantId, kind, round }) => [participantId, kind, round]),
+    ).toEqual([
+      ["p1", "reply", 2],
+      ["p2", "reply", 2],
+      ["p3", "reply", 2],
+    ]);
+
+    const reopened = resumePanel(posted.state);
+    expect(reopened.next).toMatchObject({ participantId: "p1", kind: "reply", round: 2 });
+    decision = finish(reopened, "replied", false, { stance: "disagree" });
+    decision = finish(decision, "replied", false, { stance: "agree" });
+    decision = finish(decision, "replied", false, { stance: "agree" });
+    expect(decision.next).toMatchObject({ kind: "conclusion", round: 2 });
+    expect(decision.state.run).toMatchObject({ agreed: false });
+    expect(finish(decision).state.idleReason).toBe("concluded");
+  });
+
   it("places the user's code lookup first without spending the addressed round's lookup budget", () => {
     const state = panel({ participants: [...panelists, code], lookupsThisRound: 2 });
     const messageId = MessageId.make("code-post");
