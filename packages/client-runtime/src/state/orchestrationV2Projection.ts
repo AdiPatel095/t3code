@@ -341,10 +341,33 @@ export function applyOrchestrationV2ProjectionEvent(
         event.payload.output === undefined && known?.output !== undefined
           ? { ...event.payload, output: known.output }
           : event.payload;
+      const knownTurn = known?.panelTurn;
+      const nextTurn = withOutput.panelTurn;
+      // A panel turn's settled fields (outcome, context, stance) are written once; keep them.
       const run =
-        withOutput.panelTurn?.outcome === undefined && known?.panelTurn?.outcome !== undefined
-          ? { ...withOutput, panelTurn: known.panelTurn }
-          : withOutput;
+        knownTurn === undefined
+          ? withOutput
+          : {
+              ...withOutput,
+              panelTurn:
+                nextTurn === undefined
+                  ? knownTurn
+                  : nextTurn.outcome === undefined && knownTurn.outcome !== undefined
+                    ? { ...nextTurn, ...knownTurn }
+                    : {
+                        ...nextTurn,
+                        ...(nextTurn.context === undefined && knownTurn.context !== undefined
+                          ? { context: knownTurn.context }
+                          : {}),
+                        ...(nextTurn.contextReset === undefined &&
+                        knownTurn.contextReset !== undefined
+                          ? { contextReset: knownTurn.contextReset }
+                          : {}),
+                        ...(nextTurn.stance === undefined && knownTurn.stance !== undefined
+                          ? { stance: knownTurn.stance }
+                          : {}),
+                      },
+            };
       const next = { ...base, runs: upsertEntity(base.runs, run) };
       const visible = { ...next, visibleTurnItems: activeVisibleTurnItems(next) };
       const wasQueued = known?.status === "queued";

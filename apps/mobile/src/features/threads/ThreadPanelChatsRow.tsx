@@ -32,6 +32,8 @@ export function ThreadPanelChatsRow(props: {
           {panels.map((panel) => {
             const title = panel.title;
             const running = panel.source.panel?.status === "running";
+            const paused =
+              panel.source.panel?.status === "idle" && panel.source.panel.idleReason === "paused";
             return (
               <Pressable
                 key={panel.id}
@@ -39,7 +41,9 @@ export function ThreadPanelChatsRow(props: {
                 accessibilityLabel={
                   running
                     ? gt("Open panel chat {title}, running", { title })
-                    : gt("Open panel chat {title}", { title })
+                    : paused
+                      ? gt("Open panel chat {title}, paused", { title })
+                      : gt("Open panel chat {title}", { title })
                 }
                 className="max-w-48 flex-row items-center gap-1.5 rounded-full bg-subtle px-2.5 py-1"
                 onPress={() =>
@@ -52,6 +56,11 @@ export function ThreadPanelChatsRow(props: {
                 <Text className="shrink text-xs text-foreground" numberOfLines={1}>
                   {title}
                 </Text>
+                {paused ? (
+                  <Text className="shrink-0 text-xs text-foreground-muted">
+                    <T>Paused</T>
+                  </Text>
+                ) : null}
               </Pressable>
             );
           })}

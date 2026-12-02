@@ -8,7 +8,7 @@ Purpose: T3 Code, a GUI for coding agents. A Node WebSocket server (`t3`) wraps 
 - Fork build for the Linux box: `vp run --filter t3 build` (server + web client into `apps/server/dist`), then `node apps/server/scripts/cli.ts build-exe` (single binary `apps/server/dist-exe/t3`). Stage into `~/t3-panel-build/0.1.13` (`client/` without `*.map`, `t3`), smoke-test with `t3 serve --base-dir <tmp> --port <p> --host 127.0.0.1 --no-browser`, install with `~/t3-panel-build/install-linux.sh` (swaps into `~/.t3/runtime/versions/0.1.13`, restarts `t3code.service`, rolls back if T3 Connect does not come up). `.env.local` (git-ignored) must carry the four public Connect values from `.env.example` or the tunnel never starts.
 - Rules for agents: `AGENTS.md` (read first). Area docs: `docs/internals/` (table in `AGENTS.md`).
 
-Last verified: 2026-12-01 @ d53afeb880 (branch `panel-chat-v2`)
+Last verified: 2026-12-01 (branch `panel-chat-v2`, panel chat v2: kept sessions, pause/resume, official-client presentation, code agent run access)
 
 ## Layout
 
@@ -46,7 +46,7 @@ Last verified: 2026-12-01 @ d53afeb880 (branch `panel-chat-v2`)
 
 **Agent tools (MCP)**: `apps/server/src/mcp/McpHttpServer.ts` → `OrchestratorMcpService.ts` and toolkits in `src/mcp/toolkits/<area>/{tools,handlers}.ts`; access rules in `McpToolAccess.ts`.
 
-**Panel chat**: see [docs/map/panel-chat.md](docs/map/panel-chat.md).
+**Panel chat**: see [docs/map/panel-chat.md](docs/map/panel-chat.md). Each participant keeps its provider conversation across turns; official clients read panels from server-written speaker headers and notices (messages with a `panelParticipantId`); a person's plain message to a panel thread becomes a post or a control (`ThreadMessageIntake.ts`).
 
 ## Boundaries and contracts
 

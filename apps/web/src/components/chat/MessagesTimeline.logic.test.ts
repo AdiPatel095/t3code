@@ -5494,7 +5494,7 @@ describe("panel transcript rows", () => {
   });
 
   it.each([
-    ["conclusion", "replied", ["Conclusion", "panel-speaker", "Partial reply"]],
+    ["conclusion", "replied", ["panel-speaker", "Partial reply"]],
     ["reply", "passed", ["panel-speaker", "Sol passed"]],
   ] as const)("puts the %s annotation around its speaker", (kind, outcome, expected) => {
     const { runId, entries, time } = panelTimeline();
@@ -5532,5 +5532,180 @@ describe("panel transcript rows", () => {
             : row.kind,
       );
     expect(attributed).toEqual(expected);
+  });
+
+  it("draws a replied conclusion as a card", () => {
+    const { runId, entries, time } = panelTimeline();
+    const annotations = panelTimelineAnnotations(
+      [
+        {
+          id: runId,
+          ordinal: 1,
+          requestedAt: DateTime.makeUnsafe(time(5)),
+          panelTurn: {
+            participantId: speaker.id,
+            kind: "conclusion",
+            round: 1,
+            totalRounds: 1,
+            outcome: "replied",
+          },
+        },
+      ],
+      { participants: [speaker], idleReason: "agreed" },
+    );
+    const rows = deriveMessagesTimelineRows({
+      timelineEntries: entries,
+      panelAnnotations: annotations,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+      isWorking: false,
+    });
+    expect(rows.find((row) => row.kind === "panel-speaker")).toMatchObject({
+      seat: 1,
+      conclusion: { everyone: true },
+    });
+    expect(
+      rows.some((row) => row.kind === "panel-divider" && row.line.label === "Conclusion"),
+    ).toBe(false);
+    expect(
+      rows.find((row) => row.kind === "message" && row.message.role === "assistant"),
+    ).toMatchObject({ panelAuthor: "Sol", panelSeat: 1, panelConclusion: true });
+  });
+
+  it("hides speaker headers and notices written for official clients (panel rows v2)", () => {
+    const { base, threadId, historyRunId, time } = makeStreamingTimelineFixture();
+    const userItem = (
+      id: string,
+      run: RunId | null,
+      text: string,
+      ordinal: number,
+      at: number,
+      panelParticipantId?: string,
+    ) => ({
+      ...base(`turn-item:message:${encodeURIComponent(id)}`, historyRunId, at),
+      type: "user_message" as const,
+      messageId: MessageId.make(id),
+      runId: run,
+      ordinal,
+      text,
+      attachments: [],
+      inputIntent: "turn_start" as const,
+      creationSource: "server" as const,
+      createdBy: panelParticipantId === undefined ? ("user" as const) : ("agent" as const),
+      ...(panelParticipantId === undefined ? {} : { panelParticipantId }),
+    });
+    const items = [
+      userItem("topic", null, "Topic", 1, 0),
+      userItem(
+        `message:panel:${threadId}:turn:1`,
+        historyRunId,
+        "**Sol** · max — round 1 of 1",
+        1_000_001,
+        1,
+        speaker.id,
+      ),
+      {
+        ...base("first-reply", historyRunId, 2),
+        type: "assistant_message" as const,
+        phase: "final_answer" as const,
+        messageId: MessageId.make("first-reply"),
+        ordinal: 1_000_002,
+        text: "DISAGREE: the cap\nFirst reply",
+        streaming: false,
+      },
+      userItem("notice", null, "Paused — round 1 of 1, next: Sol.", 1_000_003, 3, "panel"),
+      userItem("post", null, "A follow-up", 1_000_004, 4),
+    ];
+    const entries = deriveTimelineEntriesFromVisibleTurnItems({
+      visibleTurnItems: items.map((item, position) => ({
+        position,
+        visibility: "local",
+        sourceThreadId: threadId,
+        sourceItemId: item.id,
+        item,
+      })),
+      optimisticMessages: [],
+    });
+    const annotations = panelTimelineAnnotations(
+      [
+        {
+          id: historyRunId,
+          ordinal: 1,
+          requestedAt: DateTime.makeUnsafe(time(1)),
+          startedAt: DateTime.makeUnsafe(time(1)),
+          completedAt: DateTime.makeUnsafe(
+            DateTime.toEpochMillis(DateTime.makeUnsafe(time(1))) + 61_000,
+          ),
+          panelTurn: {
+            participantId: speaker.id,
+            kind: "reply",
+            round: 1,
+            totalRounds: 1,
+            outcome: "replied",
+            stance: "disagree",
+            context: "full",
+            contextReset: "resume_failed",
+          },
+        },
+      ],
+      { participants: [speaker] },
+    );
+    const rows = deriveMessagesTimelineRows({
+      timelineEntries: entries,
+      panelAnnotations: annotations,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+      isWorking: false,
+    });
+    expect(
+      rows.flatMap((row) =>
+        row.kind === "message"
+          ? [row.message.text]
+          : row.kind === "panel-speaker"
+            ? [row.kind]
+            : [],
+      ),
+    ).toEqual(["Topic", "panel-speaker", "DISAGREE: the cap\nFirst reply", "A follow-up"]);
+    expect(rows.find((row) => row.kind === "panel-speaker")).toMatchObject({
+      seat: 1,
+      stance: "disagree",
+      contextReset: "resume_failed",
+      durationMs: 61_000,
+    });
+    expect(
+      rows.find((row) => row.kind === "message" && row.message.role === "assistant"),
+    ).toMatchObject({ panelSeat: 1 });
+  });
+
+  it("draws an outcome under its speaker's seat", () => {
+    const { runId, entries, time } = panelTimeline();
+    const annotations = panelTimelineAnnotations(
+      [
+        {
+          id: runId,
+          ordinal: 1,
+          requestedAt: DateTime.makeUnsafe(time(5)),
+          panelTurn: {
+            participantId: speaker.id,
+            kind: "reply",
+            round: 1,
+            totalRounds: 1,
+            outcome: "limited",
+          },
+        },
+      ],
+      { participants: [speaker] },
+    );
+    const rows = deriveMessagesTimelineRows({
+      timelineEntries: entries,
+      panelAnnotations: annotations,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+      isWorking: false,
+    });
+    expect(rows.find((row) => row.kind === "panel-divider" && row.outcome)).toMatchObject({
+      line: { label: "Sol is out of quota · sits out this run", tone: "danger" },
+      outcome: { seat: 1 },
+    });
   });
 });

@@ -309,7 +309,9 @@ import { useEnvironmentShellHasSnapshot } from "../state/shell";
 import { ChatComposer, PanelComposer, type ChatComposerHandle } from "./chat/ChatComposer";
 import type { ComposerPromptEditorHandle } from "./ComposerPromptEditorTiptap";
 import { panelTimelineAnnotations } from "@t3tools/client-runtime/panel-chat";
-import { PanelAddToChat, PanelDeleteButton, PanelRoster } from "./chat/PanelThreadPane";
+import * as DateTime from "effect/DateTime";
+import { PanelAddToChat, PanelDeleteButton } from "./chat/PanelThreadPane";
+import { PanelRosterStrip } from "./chat/PanelRosterStrip";
 import { PanelStatusBar, usePanelControl } from "./chat/PanelStatusBar";
 import { PanelSetupDialog } from "./chat/PanelSetupDialog";
 import { PANEL_SETUP_REASONS } from "./chat/PanelSetupDialog.logic";
@@ -904,6 +906,39 @@ export default function ChatView(props: ChatViewProps) {
     serverProjection === null ? null : deriveProviderSubagentStatus(serverProjection);
   const panel = serverProjection?.thread.panel ?? null;
   const isPanel = panel !== null || serverThread?.source.panel !== undefined;
+  const panelTopic = (() => {
+    if (panel === null || serverProjection === null) return "";
+    const topicId = panel.topicMessageIds?.at(-1);
+    return (
+      (topicId === undefined
+        ? serverProjection.messages.find(
+            (message) =>
+              message.role === "user" &&
+              message.runId === null &&
+              message.panelParticipantId === undefined,
+          )
+        : serverProjection.messages.find((message) => message.id === topicId)
+      )?.text ?? ""
+    );
+  })();
+  const panelUnseenPosts = (() => {
+    if (panel?.status !== "idle" || panel.idleReason !== "paused" || serverProjection === null) {
+      return 0;
+    }
+    let lastTurnAt = -Infinity;
+    for (const run of serverProjection.runs) {
+      if (run.panelTurn !== undefined) {
+        lastTurnAt = Math.max(lastTurnAt, DateTime.toEpochMillis(run.requestedAt));
+      }
+    }
+    return serverProjection.messages.filter(
+      (message) =>
+        message.role === "user" &&
+        message.runId === null &&
+        message.panelParticipantId === undefined &&
+        DateTime.toEpochMillis(message.createdAt) > lastTurnAt,
+    ).length;
+  })();
   const panelArchived = isPanel && serverThread?.archivedAt != null;
   const panelControl = usePanelControl();
   const sideThreadKind = serverThread === null ? null : sideThreadKindOf(serverThread.source);
@@ -3682,7 +3717,6 @@ export default function ChatView(props: ChatViewProps) {
                 <h2 className="min-w-0 flex-1 truncate text-xs font-medium">
                   {activeThread.title}
                 </h2>
-                {panel === null ? null : <PanelRoster panel={panel} />}
                 {sideChatParentRef === null || activeThreadRef === null ? null : (
                   <>
                     <PanelAddToChat
@@ -3744,7 +3778,18 @@ export default function ChatView(props: ChatViewProps) {
           >
             <ThreadFind onClose={focusComposerStable} />
             {isWorkspaceFileDragActive ? <WorkspaceFileDropOverlay /> : null}
-            {isPanel ? null : (
+            {isPanel ? (
+              panel === null || activeThreadRef === null || serverProjection === null ? null : (
+                <PanelRosterStrip
+                  panel={panel}
+                  runs={serverProjection.runs}
+                  threadRef={activeThreadRef}
+                  topic={panelTopic}
+                  canOperate={canOperateThread}
+                  archived={panelArchived}
+                />
+              )
+            ) : (
               <ChatBannerLane
                 environmentId={activeThread.environmentId}
                 providerStatus={visibleProviderStatus}
@@ -3986,6 +4031,8 @@ export default function ChatView(props: ChatViewProps) {
                                 <>
                                   <PanelStatusBar
                                     panel={panel}
+                                    runs={serverProjection?.runs ?? []}
+                                    unseenPosts={panelUnseenPosts}
                                     canOperate={canOperateThread}
                                     archived={panelArchived}
                                     pending={

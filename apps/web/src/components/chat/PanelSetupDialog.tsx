@@ -48,6 +48,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { ComposerEffortColumn, describeComposerEffort } from "./ComposerModelEffort";
 import {
   countEligiblePanelModels,
+  effectivePanelCodeAccess,
   filterRememberedPanelRoster,
   findPanelModel,
   newPanelModelSelection,
@@ -55,6 +56,8 @@ import {
   panelModelDisabledReason,
   panelSetupDisabledReason,
   providerOffersPanelRole,
+  providerOffersRunAccess,
+  type PanelCodeAccess,
   type PanelRosterPreference,
 } from "./PanelSetupDialog.logic";
 import { ProviderModelPicker } from "./ProviderModelPicker";
@@ -85,6 +88,8 @@ interface PanelSlot {
 interface PanelSetupDraft {
   readonly panelists: ReadonlyArray<PanelSlot>;
   readonly codeAgent: PanelSlot | null;
+  /** Not remembered with the roster: run access is chosen for each panel. */
+  readonly codeAccess: PanelCodeAccess;
   readonly rounds: number;
   readonly topic: string;
 }
@@ -246,6 +251,7 @@ export function PanelSetupDialog(props: {
     return {
       panelists: panelists.map((selection, index) => ({ id: String(index), selection })),
       codeAgent: roster?.codeAgent ? { id: "code", selection: roster.codeAgent } : null,
+      codeAccess: "read",
       rounds: roster?.rounds ?? PANEL_DEFAULT_ROUNDS,
       topic: props.topic ?? "",
     };
@@ -263,6 +269,12 @@ export function PanelSetupDialog(props: {
   };
   const eligibleModelCount = countEligiblePanelModels(props.providers);
   const reason = panelSetupDisabledReason(roster, draft.topic, props.providers, eligibleModelCount);
+  const codeAccess = effectivePanelCodeAccess(props.providers, roster.codeAgent, draft.codeAccess);
+  const runSupported =
+    roster.codeAgent !== null &&
+    providerOffersRunAccess(
+      props.providers.find((entry) => entry.instanceId === roster.codeAgent?.instanceId),
+    );
   const full = draft.panelists.length >= PANEL_MAX_PANELISTS;
   const tooLong = draft.topic.trim().length > PANEL_TEXT_MAX_CHARS;
   const roundsLabel = gt("Rounds", { $context: "noun, discussion rounds" });
@@ -303,7 +315,13 @@ export function PanelSetupDialog(props: {
             modelSelection,
           })),
           ...(roster.codeAgent
-            ? [{ role: "code_agent" as const, modelSelection: roster.codeAgent }]
+            ? [
+                {
+                  role: "code_agent" as const,
+                  modelSelection: roster.codeAgent,
+                  ...(codeAccess === "run" ? { access: "run" as const } : {}),
+                },
+              ]
             : []),
         ],
       },
@@ -435,7 +453,39 @@ export function PanelSetupDialog(props: {
           <div>
             <div className={LABEL_CLASS}>{gt("Code agent")}</div>
             {draft.codeAgent ? (
-              renderSlot(draft.codeAgent)
+              <>
+                {renderSlot(draft.codeAgent)}
+                {roster.codeAgent ? (
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 pb-1">
+                    <ToggleGroup
+                      aria-label={gt("Code agent access")}
+                      value={[codeAccess]}
+                      disabled={pending}
+                      onValueChange={([value]) => {
+                        if (value === "read" || value === "run") {
+                          updateDraft({ ...draft, codeAccess: value });
+                        }
+                      }}
+                    >
+                      <ToggleGroupItem value="read">
+                        {gt("Read only", { $context: "code agent access" })}
+                      </ToggleGroupItem>
+                      <ToggleGroupItem value="run" disabled={!runSupported}>
+                        {gt("Read and run commands", { $context: "code agent access" })}
+                      </ToggleGroupItem>
+                    </ToggleGroup>
+                    <span className={NOTE_CLASS}>
+                      {!runSupported
+                        ? resolve(PANEL_SETUP_REASONS.noRun)
+                        : codeAccess === "run"
+                          ? gt(
+                              "Runs commands in this project without asking. Project files stay read-only.",
+                            )
+                          : gt("Reads this project's code when asked")}
+                    </span>
+                  </div>
+                ) : null}
+              </>
             ) : (
               <div className="flex h-9 items-center gap-2 px-2">
                 <Button

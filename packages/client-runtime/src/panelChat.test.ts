@@ -13,6 +13,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   panelContinueTooltip,
   panelParticipantMenuItems,
+  panelRoster,
   panelSendTooltip,
   panelStatus,
   panelTimelineAnnotations,
@@ -81,17 +82,18 @@ function run(ordinal: number, turn: Partial<OrchestrationV2PanelTurn>) {
 describe("panelStatus", () => {
   it.each([
     ["concluded", "Concluded after 2 rounds"],
-    ["agreed", "Concluded: everyone agreed"],
-    ["rounds_done", "Paused after 2 rounds"],
+    ["agreed", "Concluded after 2 rounds: everyone agreed"],
+    ["rounds_done", "Rounds done after 2 rounds"],
     ["answered", "Waiting for you"],
     ["stopped", "Stopped"],
     ["interrupted", "Interrupted by a restart"],
-    ["no_replies", "Stopped: no one could reply"],
+    ["no_replies", "Stopped: not enough participants could reply"],
   ] as const)("shows Continue for %s", (idleReason, text) => {
-    expect(panelStatus({ ...panel, idleReason }, participants, false)).toMatchObject({
+    expect(panelStatus({ ...panel, idleReason }, participants, null)).toMatchObject({
       text,
       key: idleReason,
-      action: "continue",
+      actions: ["continue"],
+      busy: null,
       tone: idleReason === "no_replies" ? "error" : "default",
     });
   });
@@ -102,16 +104,20 @@ describe("panelStatus", () => {
     ["lookup", "code", 2, "Round 2 of 2 · Code agent is looking it up"],
     ["lookup", "code", 0, "Code agent is looking it up"],
     ["conclusion", "p1", 2, "Opus is writing the conclusion"],
-  ] as const)("shows Stop for a %s turn in round %s/%s", (kind, participantId, round, text) => {
-    const current = { kind, participantId, round, runId: RunId.make("run"), timedOut: false };
-    expect(
-      panelStatus({ ...panel, status: "running", current }, participants, false),
-    ).toMatchObject({
-      text,
-      action: "stop",
-      tone: "default",
-    });
-  });
+  ] as const)(
+    "shows the controls for a %s turn by %s in round %s",
+    (kind, participantId, round, text) => {
+      const current = { kind, participantId, round, runId: RunId.make("run"), timedOut: false };
+      expect(
+        panelStatus({ ...panel, status: "running", current }, participants, null),
+      ).toMatchObject({
+        text,
+        actions: kind === "conclusion" ? ["stop"] : ["pause", "stop"],
+        busy: null,
+        tone: "default",
+      });
+    },
+  );
 
   it("announces a queued post and disables actions until the cut-off turn settles", () => {
     const { current, ...state } = {
@@ -126,33 +132,150 @@ describe("panelStatus", () => {
       },
     };
     const pendingPost = { messageId: MessageId.make("queued-post"), mentionedParticipantIds: [] };
-    expect(panelStatus({ ...state, current, pendingPost }, participants, false).text).toBe(
-      "Round 1 of 2 · Opus is replying · your message is next",
-    );
-    expect(panelStatus({ ...state, current }, participants, true)).toMatchObject({
+    expect(panelStatus({ ...state, current, pendingPost }, participants, null)).toMatchObject({
+      text: "Round 1 of 2 · Opus is replying · your message is next",
+      actions: ["stop"],
+    });
+    expect(panelStatus({ ...state, current }, participants, "stop")).toMatchObject({
       text: "Stopping…",
-      action: "none",
+      busy: "stop",
     });
     expect(
-      panelStatus(
-        { ...state, status: "idle", idleReason: "stopped", current },
-        participants,
-        false,
-      ),
+      panelStatus({ ...state, status: "idle", idleReason: "stopped", current }, participants, null),
     ).toMatchObject({
       text: "Stopping…",
-      action: "none",
+      busy: "stop",
     });
     expect(
       panelStatus(
         { ...state, status: "idle", idleReason: "stopped", current: null },
         participants,
-        false,
+        null,
       ),
     ).toMatchObject({
       text: "Stopped",
-      action: "continue",
+      actions: ["continue"],
+      busy: null,
     });
+  });
+
+  const turn = (participantId: string, kind: "reply" | "lookup" = "reply") => ({
+    participantId,
+    kind,
+    round: 2,
+    runId: RunId.make("run-current"),
+    timedOut: false,
+  });
+  const queued = { participantId: "p2", kind: "reply" as const, round: 2 };
+
+  it("offers Pause now and Resume while a pause waits for the speaker", () => {
+    const pausing = {
+      ...panel,
+      status: "running" as const,
+      current: turn("p1"),
+      queue: [queued],
+      pauseRequested: true,
+    };
+    expect(panelStatus(pausing, participants, null)).toMatchObject({
+      key: "pausing",
+      text: "Pausing after Opus replies…",
+      actions: ["pauseNow", "resume", "stop"],
+      busy: null,
+    });
+    expect(panelStatus(pausing, participants, "pauseNow")).toMatchObject({
+      key: "pausing_now",
+      text: "Pausing…",
+      busy: "pauseNow",
+    });
+    expect(
+      panelStatus({ ...pausing, current: { ...turn("p1"), pausing: true } }, participants, null),
+    ).toMatchObject({ key: "pausing_now", busy: "pauseNow" });
+  });
+
+  it.each([
+    [undefined, "Paused · round 2 of 2 · next: Sol"],
+    ["person", "Paused · round 2 of 2 · next: Sol"],
+    ["agent", "Paused by an agent · round 2 of 2 · next: Sol"],
+    ["restart", "Paused by a restart · round 2 of 2 · next: Sol"],
+    ["agent_limit", "Paused: 100 turns ran without a person"],
+  ] as const)("shows Resume and Stop when paused by %s", (pausedBy, text) => {
+    expect(
+      panelStatus(
+        {
+          ...panel,
+          idleReason: "paused",
+          queue: [queued],
+          ...(pausedBy === undefined ? {} : { pausedBy }),
+        },
+        participants,
+        null,
+      ),
+    ).toMatchObject({ key: "paused", text, actions: ["resume", "stop"], busy: null });
+  });
+
+  it("counts posts waiting for a paused panel", () => {
+    const paused = { ...panel, idleReason: "paused" as const, queue: [queued] };
+    expect(panelStatus(paused, participants, null, undefined, { unseenPosts: 1 }).text).toBe(
+      "Paused · round 2 of 2 · next: Sol · 1 new message for the panel",
+    );
+    expect(panelStatus(paused, participants, null, undefined, { unseenPosts: 3 }).text).toBe(
+      "Paused · round 2 of 2 · next: Sol · 3 new messages for the panel",
+    );
+  });
+
+  it("keeps a paused panel paused while a participant answers the user", () => {
+    const answering = {
+      ...panel,
+      status: "running" as const,
+      current: turn("code", "lookup"),
+      queue: [queued],
+      pauseRequested: true,
+    };
+    const runs = [
+      {
+        id: RunId.make("run-current"),
+        ordinal: 9,
+        panelTurn: {
+          participantId: "code",
+          kind: "lookup" as const,
+          round: 2,
+          totalRounds: 2,
+          askedBy: "user",
+        },
+      },
+    ];
+    expect(panelStatus(answering, participants, null, undefined, { runs })).toMatchObject({
+      key: "paused_answering",
+      text: "Paused · Code agent is answering you",
+      actions: ["stop"],
+    });
+  });
+
+  it("reports positions and benched panelists in the conclusion status", () => {
+    const concluded = {
+      ...panel,
+      idleReason: "concluded" as const,
+      run: {
+        ...panel.run!,
+        stances: [
+          { participantId: "p1", stance: "agree" as const },
+          { participantId: "p2", stance: "disagree" as const },
+        ],
+      },
+    };
+    expect(panelStatus(concluded, participants, null).text).toBe(
+      "Concluded after 2 rounds: 1 of 2 agreed",
+    );
+    expect(
+      panelStatus(
+        {
+          ...concluded,
+          seats: [{ participantId: "p2", benched: { reason: "limited" } }],
+        },
+        participants,
+        null,
+      ).text,
+    ).toBe("Concluded after 2 rounds: 1 of 1 agreed · Sol sat out");
   });
 });
 
@@ -207,12 +330,17 @@ describe("panelTimelineAnnotations", () => {
     [
       "p1",
       "limited",
-      { label: "Opus hit a usage limit", tone: "danger", detail: "Provider detail" },
+      {
+        label: "Opus is out of quota · sits out this run",
+        tone: "danger",
+        detail: "Provider detail",
+      },
     ],
-    ["p1", "unavailable", { label: "Opus is unavailable", tone: "danger" }],
+    ["p1", "unavailable", { label: "Opus is unavailable · sits out this run", tone: "danger" }],
     ["p1", "timed_out", { label: "Opus was stopped after 60 minutes" }],
     ["code", "timed_out", { label: "Haiku was stopped after 60 minutes" }],
-    ["p1", "stopped", undefined],
+    ["p1", "paused", { label: "Opus was paused mid-reply · goes again" }],
+    ["p1", "stopped", { label: "Opus was stopped" }],
     ["p1", "interrupted", undefined],
     ["p1", "replied", undefined],
   ] satisfies ReadonlyArray<readonly [string, OrchestrationV2PanelTurn["outcome"], unknown]>)(
@@ -226,6 +354,14 @@ describe("panelTimelineAnnotations", () => {
 
 it("describes who will receive a post and counts the conclusion in the Continue budget", () => {
   expect(panelSendTooltip("What next?", panel)).toBe("Send to everyone: starts 2 rounds");
+  const running = { ...panel, status: "running" as const };
+  const paused = { ...panel, idleReason: "paused" as const };
+  expect(panelSendTooltip("What next?", running)).toBe("Send to everyone: joins this run");
+  expect(panelSendTooltip("@sol What next?", running)).toBe("Ask Sol: they answer next");
+  expect(panelSendTooltip("What next?", paused)).toBe(
+    "Send to everyone: read when the panel resumes",
+  );
+  expect(panelSendTooltip("@sol What next?", paused)).toBe("Ask Sol now: the panel stays paused");
   expect(panelSendTooltip("@unknown What next?", { ...panel, rounds: 1 })).toBe(
     "Send to everyone: starts 1 round",
   );
@@ -249,4 +385,181 @@ it("matches panel participants by name or handle and labels the code agent's rol
     "code",
   ]);
   expect(panelParticipantMenuItems(panel, "codex")).toEqual([]);
+});
+
+describe("panelTimelineAnnotations v2", () => {
+  it("carries seat, stance, new-session reason and timing", () => {
+    const annotations = panelTimelineAnnotations(
+      [
+        {
+          ...run(1, { participantId: "p2", stance: "disagree", contextReset: "resume_failed" }),
+          startedAt: DateTime.makeUnsafe(1_000),
+          completedAt: DateTime.makeUnsafe(221_000),
+        },
+        {
+          ...run(2, { participantId: "code", kind: "lookup", askedBy: "p2" }),
+          startedAt: DateTime.makeUnsafe(2_000),
+          completedAt: null,
+        },
+      ],
+      panel,
+    );
+    expect(annotations.get(RunId.make("run-1"))).toMatchObject({
+      seat: 2,
+      stance: "disagree",
+      contextReset: "resume_failed",
+      durationMs: 220_000,
+    });
+    const lookup = annotations.get(RunId.make("run-2"));
+    expect(lookup?.seat).toBeUndefined();
+    expect(lookup?.live).toBe(true);
+  });
+
+  it("does not restart the round when a v2 post joins it", () => {
+    const annotations = panelTimelineAnnotations(
+      [run(1, { context: "full" }), run(2, { participantId: "p2", context: "full" })],
+      panel,
+      undefined,
+      [{ role: "user", runId: null, createdAt: DateTime.makeUnsafe(15) }],
+    );
+    expect(annotations.get(RunId.make("run-2"))?.roundStart).toBeUndefined();
+  });
+
+  it("marks a second miss in a row as sitting out", () => {
+    const annotations = panelTimelineAnnotations(
+      [
+        run(1, { participantId: "p2", outcome: "failed" }),
+        run(2, { participantId: "p2", round: 2, outcome: "failed" }),
+      ],
+      panel,
+    );
+    expect(annotations.get(RunId.make("run-1"))?.outcomeLine?.label).toBe("Sol could not reply");
+    expect(annotations.get(RunId.make("run-2"))?.outcomeLine?.label).toBe(
+      "Sol could not reply twice · sits out this run",
+    );
+  });
+
+  it("summarizes the positions a conclusion closes", () => {
+    const annotations = panelTimelineAnnotations(
+      [
+        run(1, { round: 2, stance: "agree", outcome: "replied" }),
+        run(2, { participantId: "p2", round: 2, outcome: "limited" }),
+        run(3, { round: 2, kind: "conclusion", outcome: "replied" }),
+        run(4, { round: 1, outcome: "replied", stance: "agree" }),
+        run(5, { participantId: "p2", round: 1, outcome: "passed" }),
+        run(6, { round: 1, kind: "conclusion", outcome: "replied" }),
+      ],
+      { ...panel, idleReason: "concluded" },
+    );
+    expect(annotations.get(RunId.make("run-3"))).toMatchObject({
+      conclusion: true,
+      seat: 1,
+      conclusionOutcome: { everyone: true, agreed: 1, total: 1, satOut: ["Sol"] },
+    });
+    expect(annotations.get(RunId.make("run-6"))?.conclusionOutcome).toEqual({
+      everyone: true,
+      agreed: 2,
+      total: 2,
+      satOut: [],
+    });
+  });
+});
+
+describe("panelRoster", () => {
+  const runs = [
+    run(1, { round: 1, outcome: "replied", context: "full" }),
+    run(2, { participantId: "p2", round: 1, outcome: "replied", context: "full" }),
+    run(3, { round: 2, outcome: "passed", context: "delta" }),
+    run(4, {
+      participantId: "p2",
+      round: 2,
+      context: "full",
+      contextReset: "resume_failed",
+    }),
+  ];
+  const chip = (chips: ReturnType<typeof panelRoster>, id: string) =>
+    chips.find((candidate) => candidate.participant.id === id);
+
+  it("orders panelists by seat, then the code agent", () => {
+    const chips = panelRoster(panel, runs);
+    expect(chips.map((candidate) => [candidate.participant.id, candidate.seat])).toEqual([
+      ["p1", 1],
+      ["p2", 2],
+      ["code", undefined],
+    ]);
+  });
+
+  it("shows who is speaking, who passed and who is next", () => {
+    const running = {
+      ...panel,
+      status: "running" as const,
+      run: { ...panel.run!, round: 2 },
+      current: {
+        participantId: "p2",
+        kind: "reply" as const,
+        round: 2,
+        runId: RunId.make("run-4"),
+        timedOut: false,
+      },
+      queue: [{ participantId: "p1", kind: "conclusion" as const, round: 2 }],
+    };
+    const chips = panelRoster(running, runs);
+    expect(chip(chips, "p1")?.state).toBe("passed");
+    expect(chip(chips, "p2")).toMatchObject({ state: "speaking", activity: "replying" });
+    expect(chip(chips, "code")?.state).toBe("waiting");
+    const paused = {
+      ...running,
+      status: "idle" as const,
+      idleReason: "paused" as const,
+      current: null,
+      queue: [{ participantId: "p2", kind: "reply" as const, round: 2 }],
+    };
+    expect(chip(panelRoster(paused, runs), "p2")?.state).toBe("next");
+  });
+
+  it("marks a replied panelist and a running code agent", () => {
+    const withRunAccess = {
+      ...panel,
+      participants: participants.map((participant) =>
+        participant.role === "code_agent"
+          ? { ...participant, access: "run" as const }
+          : participant,
+      ),
+      status: "running" as const,
+      run: { ...panel.run!, round: 1 },
+      current: {
+        participantId: "code",
+        kind: "lookup" as const,
+        round: 1,
+        runId: RunId.make("run-9"),
+        timedOut: false,
+      },
+    };
+    const chips = panelRoster(withRunAccess, runs.slice(0, 2));
+    expect(chip(chips, "p1")?.state).toBe("replied");
+    expect(chip(chips, "code")).toMatchObject({ state: "speaking", activity: "running" });
+  });
+
+  it("benches a panelist and hands the conclusion to the next one", () => {
+    const chips = panelRoster(
+      {
+        ...panel,
+        seats: [{ participantId: "p1", benched: { reason: "limited", detail: "Resets 3 PM" } }],
+      },
+      runs,
+    );
+    expect(chip(chips, "p1")).toMatchObject({
+      state: "benched",
+      bench: { reason: "limited", detail: "Resets 3 PM" },
+      writesConclusion: false,
+    });
+    expect(chip(chips, "p2")?.writesConclusion).toBe(true);
+  });
+
+  it("describes each participant's session", () => {
+    const chips = panelRoster(panel, runs);
+    expect(chip(chips, "p1")?.session).toEqual({ kind: "same", turns: 2 });
+    expect(chip(chips, "p2")?.session).toEqual({ kind: "new", round: 2, reason: "resume_failed" });
+    expect(chip(chips, "code")?.session).toBeUndefined();
+  });
 });

@@ -8,10 +8,12 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   countEligiblePanelModels,
+  effectivePanelCodeAccess,
   filterRememberedPanelRoster,
   newPanelModelSelection,
   panelModelDisabledReason,
   panelSetupDisabledReason,
+  providerOffersRunAccess,
   PANEL_SETUP_REASONS,
 } from "./PanelSetupDialog.logic";
 
@@ -119,5 +121,29 @@ describe("panel setup", () => {
     );
     expect(reason(roster, "Topic")).toBeNull();
     expect(panelReplyBudget(3, 2)).toBe(7);
+  });
+
+  it("sends run access only for a code agent whose provider can run commands", () => {
+    const runner = {
+      ...provider,
+      instanceId: otherInstanceId,
+      snapshot: {
+        ...provider.snapshot,
+        panelChat: {
+          panelist: true,
+          codeAgent: true,
+          panelistToolsRemoved: true,
+          codeAgentRun: true,
+        },
+      },
+    };
+    expect(providerOffersRunAccess(provider)).toBe(false);
+    expect(providerOffersRunAccess(runner)).toBe(true);
+    expect(providerOffersRunAccess(undefined)).toBe(false);
+    const onRunner = { ...first, instanceId: otherInstanceId };
+    expect(effectivePanelCodeAccess([provider, runner], onRunner, "run")).toBe("run");
+    expect(effectivePanelCodeAccess([provider, runner], first, "run")).toBe("read");
+    expect(effectivePanelCodeAccess([provider, runner], onRunner, "read")).toBe("read");
+    expect(effectivePanelCodeAccess([provider, runner], null, "run")).toBe("read");
   });
 });

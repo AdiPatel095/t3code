@@ -1,6 +1,6 @@
 import { T, useGT, useMessages, Var } from "gt-react";
 import type { PanelTimelineAnnotation } from "@t3tools/client-runtime/panel-chat";
-import { PanelSpeakerRow } from "./PanelSpeakerRow";
+import { PanelOutcomeRow, PanelSpeakerRow } from "./PanelSpeakerRow";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
 import type { ThreadRunSummary } from "@t3tools/client-runtime/state/models";
 import { threadErrorText } from "@t3tools/client-runtime/state/threads";
@@ -1749,7 +1749,13 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
         </WorkLogBlock>
       ) : null}
       {row.kind === "panel-speaker" ? <PanelSpeakerRow row={row} /> : null}
-      {row.kind === "panel-divider" ? <TimelineSystemDivider {...row.line} wrapDetail /> : null}
+      {row.kind === "panel-divider" ? (
+        row.outcome === undefined ? (
+          <TimelineSystemDivider {...row.line} wrapDetail />
+        ) : (
+          <PanelOutcomeRow row={row} />
+        )
+      ) : null}
       {row.kind === "turn-fold" ? <TurnFoldTimelineRow key={row.id} row={row} /> : null}
       {row.kind === "attempt-fold" ? <AttemptFoldTimelineRow row={row} /> : null}
       {row.kind === "context-compaction" ? <ContextCompactionTimelineRow row={row} /> : null}

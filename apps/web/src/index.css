@@ -1199,6 +1199,12 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --warning-surface: color-mix(in srgb, var(--warning) 8%, transparent);
   --update: var(--primary);
   --update-foreground: var(--primary);
+  /* Panel chat seats: one fixed colour per panelist, in roster order. */
+  --panel-speaker-1: #2563eb;
+  --panel-speaker-2: #b45309;
+  --panel-speaker-3: #047857;
+  --panel-speaker-4: #be123c;
+  --panel-speaker-5: #6d28d9;
   /* Keep every sidebar primitive on the same light surface hierarchy, including
      portaled mobile sheets and settings navigation outside the app sidebar. */
   --sidebar: var(--color-zinc-50);
@@ -1250,6 +1256,11 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     --warning-foreground: var(--color-amber-400);
     --warning-surface: color-mix(in srgb, var(--warning) 16%, transparent);
     --update-foreground: var(--color-blue-400);
+    --panel-speaker-1: #60a5fa;
+    --panel-speaker-2: #fbbf24;
+    --panel-speaker-3: #34d399;
+    --panel-speaker-4: #fb7185;
+    --panel-speaker-5: #a78bfa;
     --sidebar: var(--card);
     --sidebar-control-surface: var(--muted);
     --sidebar-row-hover: var(--accent);

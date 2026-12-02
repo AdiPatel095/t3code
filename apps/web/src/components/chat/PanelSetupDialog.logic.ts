@@ -24,7 +24,10 @@ export const PANEL_SETUP_REASONS = {
   longTopic: msg("Keep the topic under 8,000 characters."),
   firstMessage: msg("Panel chats start after the first message."),
   unavailable: msg("Connect at least two models to start a panel chat."),
+  noRun: msg("This provider can't run commands in a panel."),
 };
+
+export type PanelCodeAccess = "read" | "run";
 
 type PanelRole = "panelist" | "code_agent";
 type PanelSetupProvider = Pick<
@@ -71,6 +74,25 @@ export function providerOffersPanelRole(provider: PanelSetupProvider, role: Pane
       ? provider.snapshot.panelChat?.panelist
       : provider.snapshot.panelChat?.codeAgent)
   );
+}
+
+/** Whether the provider keeps the project read-only in an OS sandbox while the code agent runs commands. */
+export function providerOffersRunAccess(provider: PanelSetupProvider | undefined) {
+  return provider?.snapshot.panelChat?.codeAgentRun === true;
+}
+
+/** The access a start sends: run only when it was chosen and the code agent's provider supports it. */
+export function effectivePanelCodeAccess(
+  providers: ReadonlyArray<PanelSetupProvider>,
+  codeAgent: ModelSelection | null,
+  requested: PanelCodeAccess,
+): PanelCodeAccess {
+  if (requested !== "run" || codeAgent === null) return "read";
+  return providerOffersRunAccess(
+    providers.find((entry) => entry.instanceId === codeAgent.instanceId),
+  )
+    ? "run"
+    : "read";
 }
 
 export function countEligiblePanelModels(providers: ReadonlyArray<PanelSetupProvider>) {

@@ -2018,6 +2018,7 @@ function renderFeedEntry(
     readonly contentWidth: number;
     readonly threadTitle: string;
     readonly isPanel: boolean;
+    readonly panelAnnotations: ReadonlyMap<RunId, PanelTimelineAnnotation> | undefined;
     readonly workflowOpening: WorkflowOpening | null;
     readonly userMessageGrouping: GroupedThreadFeedRow["userMessageGrouping"];
     readonly m: ReturnType<typeof useMessages>;
@@ -2045,6 +2046,16 @@ function renderFeedEntry(
   if (entry.type === "panel-speaker") {
     const { speaker, askedBy } = entry;
     const codeAgent = speaker.role === "code_agent";
+    const annotation = props.panelAnnotations?.get(entry.runId);
+    const tags = [
+      speaker.effort,
+      annotation?.stance === "agree"
+        ? m(msg("Agrees"))
+        : annotation?.stance === "disagree"
+          ? m(msg("Disagrees"))
+          : undefined,
+      annotation?.contextReset === undefined ? undefined : m(msg("New session")),
+    ].filter((tag) => tag !== undefined);
     return (
       <View className="flex-row flex-wrap items-center gap-x-1.5 px-1 pb-1 pt-3">
         {codeAgent ? (
@@ -2058,6 +2069,9 @@ function renderFeedEntry(
         {codeAgent ? (
           <Text className="shrink text-xs text-foreground-muted">{speaker.name}</Text>
         ) : null}
+        {tags.length === 0 ? null : (
+          <Text className="shrink text-xs text-foreground-muted">· {tags.join(" · ")}</Text>
+        )}
         {askedBy === undefined ? null : (
           <Text className="shrink text-xs text-foreground-muted">· {askedBy}</Text>
         )}
@@ -4276,6 +4290,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
           {renderFeedEntry(info, {
             m,
             isPanel,
+            panelAnnotations: props.panelAnnotations,
             userMessageGrouping: info.item.userMessageGrouping,
             formatMessageTime,
             environmentId: props.environmentId,

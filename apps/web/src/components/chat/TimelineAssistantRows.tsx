@@ -23,6 +23,7 @@ import { readThreadTurnItems } from "../../state/entities";
 import { useV2ItemSupport } from "../../state/v2ItemSupport";
 import { TimelineRowCtx, TimelineRowActivityCtx, type TimelineRow } from "./timelineRowContext";
 import { MESSAGE_HEADING_LEVEL, MessageAuthorHeading } from "./TimelineRowParts";
+import { panelSeatStyle } from "./PanelAvatar";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
@@ -36,10 +37,25 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
   const text = liveText ?? row.message.text;
   const messageText =
     text || (row.message.streaming || row.suppressEmptyResponse ? "" : gt("(empty response)"));
+  const panelCard = row.panelConclusion === true;
+  const panelBar = row.panelAuthor !== undefined && !panelCard;
 
   return (
     <>
-      <div className="relative min-w-0 px-1 py-0.5">
+      <div
+        className={cn(
+          "relative min-w-0 px-1 py-0.5",
+          panelBar && "ps-3",
+          panelCard && "rounded-b-lg border border-t-0 border-border bg-muted/40 px-3 pt-1 pb-2",
+        )}
+        style={row.panelAuthor === undefined ? undefined : panelSeatStyle(row.panelSeat)}
+      >
+        {panelBar ? (
+          <span
+            aria-hidden
+            className="absolute inset-y-0 start-0 w-[3px] rounded-full bg-(--panel-seat)"
+          />
+        ) : null}
         <MessageAuthorHeading>{row.panelAuthor ?? "T3 Code"}</MessageAuthorHeading>
         <div data-thread-find-text="true">
           <AssistantCitationSource
@@ -83,6 +99,18 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
             showCopyButton={row.showAssistantCopyButton}
             copyStreaming={row.assistantCopyStreaming}
           />
+        ) : null}
+        {panelCard &&
+        !row.message.streaming &&
+        text &&
+        !(row.showAssistantMeta && row.showAssistantCopyButton) ? (
+          <div className="mt-2 flex justify-end">
+            <MessageCopyButton
+              text={text}
+              label={gt("Copy", { $context: "button, copies the panel conclusion" })}
+              variant="ghost"
+            />
+          </div>
         ) : null}
       </div>
     </>

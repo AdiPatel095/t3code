@@ -1,7 +1,9 @@
 import type {
+  PanelConclusionOutcome,
   PanelTimelineAnnotation,
   PanelTimelineLine,
 } from "@t3tools/client-runtime/panel-chat";
+import { PANEL_NOTICE_PARTICIPANT_ID } from "@t3tools/shared/panelChat";
 import * as DateTime from "effect/DateTime";
 import { msg } from "gt-react";
 import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
@@ -533,12 +535,21 @@ type MessagesTimelineRowContent =
       createdAt: string | null;
       speaker: PanelTimelineAnnotation["speaker"];
       askedBy?: string;
+      seat?: number;
+      stance?: PanelTimelineAnnotation["stance"];
+      contextReset?: PanelTimelineAnnotation["contextReset"];
+      durationMs?: number;
+      live?: true;
+      /** Set on a conclusion that replied: the row heads the conclusion card. */
+      conclusion?: PanelConclusionOutcome;
     }
   | {
       kind: "panel-divider";
       id: string;
       createdAt: string | null;
       line: PanelTimelineLine;
+      /** A speaker's outcome, drawn under its seat bar instead of centred. */
+      outcome?: { readonly seat?: number };
     }
   | {
       kind: "worktree-setup";
@@ -644,6 +655,10 @@ type MessagesTimelineRowContent =
       message: ChatMessage;
       projectedItem?: OrchestrationV2ProjectedTurnItem;
       panelAuthor?: string;
+      /** The panelist's seat (1 to 5); absent for the code agent. Set with `panelAuthor`. */
+      panelSeat?: number;
+      /** The body of a conclusion card. */
+      panelConclusion?: true;
       showAssistantMeta: boolean;
       suppressEmptyResponse?: boolean;
       showAssistantCopyButton: boolean;
@@ -1626,9 +1641,19 @@ function deriveTimelineTurnFolds(
   });
 }
 
+/** Per-turn markers and server notices: text written for official clients only. */
 function panelMarker(entry: TimelineEntry) {
   const item = entry.kind === "message" ? entry.projectedItem?.item : undefined;
   return item?.type === "user_message" && item.panelParticipantId !== undefined;
+}
+
+function panelTurnMarker(entry: TimelineEntry) {
+  const item = entry.kind === "message" ? entry.projectedItem?.item : undefined;
+  return (
+    item?.type === "user_message" &&
+    item.panelParticipantId !== undefined &&
+    item.panelParticipantId !== PANEL_NOTICE_PARTICIPANT_ID
+  );
 }
 
 function panelEntryRunId(entry: TimelineEntry): RunId | null {
@@ -1708,12 +1733,17 @@ function insertPanelRows(
       if (!marker) result.push(row);
       continue;
     }
+    const card =
+      annotation.conclusion === true &&
+      annotation.conclusionOutcome !== undefined &&
+      annotation.outcomeLine === undefined;
     let group = groups.get(runId);
     if (group === undefined) {
       group = [];
       groups.set(runId, group);
       result.push(group);
-      const { roundStart, conclusion, speaker, askedBy } = annotation;
+      const { roundStart, speaker, askedBy, seat, stance, contextReset, durationMs, live } =
+        annotation;
       if (roundStart !== undefined) {
         group.push({
           kind: "panel-divider",
@@ -1722,7 +1752,7 @@ function insertPanelRows(
           line: { label: resolve(msg("Round {round} of {total}", roundStart)) },
         });
       }
-      if (conclusion) {
+      if (annotation.conclusion && !card) {
         group.push({
           kind: "panel-divider",
           id: `panel-conclusion:${runId}`,
@@ -1736,6 +1766,12 @@ function insertPanelRows(
         createdAt: row.createdAt,
         speaker,
         ...(askedBy === undefined ? {} : { askedBy }),
+        ...(seat === undefined ? {} : { seat }),
+        ...(stance === undefined ? {} : { stance }),
+        ...(contextReset === undefined ? {} : { contextReset }),
+        ...(durationMs === undefined ? {} : { durationMs }),
+        ...(live ? { live } : {}),
+        ...(card ? { conclusion: annotation.conclusionOutcome } : {}),
       });
     }
     if (marker) continue;
@@ -1743,9 +1779,18 @@ function insertPanelRows(
       (row.kind === "message" && row.message.role === "assistant") ||
       row.kind === "sent-message"
     ) {
-      const { speaker } = annotation;
+      const { speaker, seat } = annotation;
       const panelAuthor = speaker.role === "code_agent" ? resolve(msg("Code agent")) : speaker.name;
-      group.push({ ...row, panelAuthor });
+      group.push(
+        row.kind === "message"
+          ? {
+              ...row,
+              panelAuthor,
+              ...(seat === undefined ? {} : { panelSeat: seat }),
+              ...(card ? { panelConclusion: true as const } : {}),
+            }
+          : { ...row, panelAuthor },
+      );
     } else {
       group.push(row);
     }
@@ -1753,15 +1798,20 @@ function insertPanelRows(
 
   for (const [runId, group] of groups) {
     const annotation = annotations.get(runId);
-    for (const [kind, line] of [
-      ["outcome", annotation?.outcomeLine],
-      ["lookup", annotation?.lookupLine],
-    ] as const) {
-      if (line === undefined) continue;
+    if (annotation?.outcomeLine !== undefined) {
       group.push({
         kind: "panel-divider",
-        id: `panel-${kind}:${runId}`,
-        line,
+        id: `panel-outcome:${runId}`,
+        line: annotation.outcomeLine,
+        createdAt: group.at(-1)?.createdAt ?? null,
+        outcome: annotation.seat === undefined ? {} : { seat: annotation.seat },
+      });
+    }
+    if (annotation?.lookupLine !== undefined) {
+      group.push({
+        kind: "panel-divider",
+        id: `panel-lookup:${runId}`,
+        line: annotation.lookupLine,
         createdAt: group.at(-1)?.createdAt ?? null,
       });
     }
@@ -1900,7 +1950,7 @@ export function deriveMessagesTimelineRows(
   const activeTurnHeaderIndex = input.isWorking
     ? (input.panelAnnotations === undefined
         ? lastResponseBoundaryIndex(timelineEntries)
-        : timelineEntries.findLastIndex(panelMarker)) + 1
+        : timelineEntries.findLastIndex(panelTurnMarker)) + 1
     : timelineEntries.length;
 
   const activeToolEntries: Array<Extract<TimelineEntry, { kind: "work" }>> = [];
@@ -2952,12 +3002,31 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
     case "panel-speaker": {
       const next = b as typeof a;
       return (
-        a.createdAt === next.createdAt && a.speaker === next.speaker && a.askedBy === next.askedBy
+        a.createdAt === next.createdAt &&
+        a.speaker === next.speaker &&
+        a.askedBy === next.askedBy &&
+        a.seat === next.seat &&
+        a.stance === next.stance &&
+        a.contextReset === next.contextReset &&
+        a.durationMs === next.durationMs &&
+        a.live === next.live &&
+        (a.conclusion === next.conclusion ||
+          (a.conclusion !== undefined &&
+            next.conclusion !== undefined &&
+            a.conclusion.everyone === next.conclusion.everyone &&
+            a.conclusion.agreed === next.conclusion.agreed &&
+            a.conclusion.total === next.conclusion.total &&
+            shallow(a.conclusion.satOut, next.conclusion.satOut)))
       );
     }
     case "panel-divider": {
       const next = b as typeof a;
-      return a.createdAt === next.createdAt && shallow(a.line, next.line);
+      return (
+        a.createdAt === next.createdAt &&
+        shallow(a.line, next.line) &&
+        a.outcome?.seat === next.outcome?.seat &&
+        (a.outcome === undefined) === (next.outcome === undefined)
+      );
     }
     case "working":
       return (
@@ -3097,6 +3166,8 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         a.message === bm.message &&
         a.projectedItem === bm.projectedItem &&
         a.panelAuthor === bm.panelAuthor &&
+        a.panelSeat === bm.panelSeat &&
+        a.panelConclusion === bm.panelConclusion &&
         a.showAssistantMeta === bm.showAssistantMeta &&
         a.suppressEmptyResponse === bm.suppressEmptyResponse &&
         a.showAssistantCopyButton === bm.showAssistantCopyButton &&

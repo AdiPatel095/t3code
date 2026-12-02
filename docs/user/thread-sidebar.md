@@ -99,14 +99,16 @@ Ask a quick side question about a thread without polluting its history. A side c
 
 A panel chat lets several models discuss a topic while you watch and steer. It belongs to the thread you start it from and does not add to that thread.
 
-On web and desktop, type `/panel` and your topic, or choose **Panel chat** from the **+** menu in the right panel. Pick two to five models, set how many rounds they get, and start. In each round every model replies once, in order, briefly. When the rounds are used up, or as soon as every model agrees, the first model writes the panel's conclusion. Choose **Continue** for more rounds, or **Stop** at any time.
+On web and desktop, type `/panel` and your topic, or choose **Panel chat** from the **+** menu in the right panel. Pick two to five models, set how many rounds they get, and start. In each round every model replies once, in order, in up to 500 words. Each model keeps its own conversation for the whole panel, so later turns only send it what is new. When the rounds are used up, or as soon as every model agrees, the first model writes the panel's conclusion. Choose **Continue** for more rounds, or **Stop** at any time.
 
-Send a message to the panel to steer it. Everyone answers a plain message. Start it with `@` and a model's name to have only that model answer.
+Send a message to the panel to steer it. While it runs, a message joins the discussion; it does not restart the rounds. Start it with `@` and a model's name to have that model answer next. **Pause** holds the panel after the current reply, **Pause now** stops the speaker, who goes again when you choose **Resume**. Choose **Topic** to replace the topic without starting a new panel. A model that runs out of quota or keeps failing sits out the rest of the run and is tried again on the next one.
 
-Add a **Code agent** to let the panel check the project's code. It only reads. The other models never read the code themselves, which keeps a panel cheap: they ask the code agent, and it answers with a short summary. A model asks it by starting a line with `@code`, and you can ask it the same way. Codex, Claude and OpenCode can be the code agent.
+Agents can start, pause, resume and steer a panel too. After 100 turns without a person, the panel pauses itself until you resume it.
 
-Models in a panel cannot edit files or run commands, and they do not see the thread's conversation: put what they need in the topic. Cursor, Pi and ACP Registry agents cannot join a panel.
+Add a **Code agent** to let the panel check the project's code. The other models never read the code themselves, which keeps a panel cheap: they ask the code agent, and it answers with a short summary. A model asks it by starting a line with `@code`, and you can ask it the same way. Codex, Claude and OpenCode can be the code agent. With a Codex code agent you can choose **Read and run commands**: it then runs scripts, tests and queries against local services in a sandbox that keeps the project's files read-only, and gives each number with the command that produced it.
+
+The other models cannot edit files or run commands, and they do not see the thread's conversation: put what they need in the topic. Cursor, Pi and ACP Registry agents cannot join a panel.
 
 To use the result, choose **Add to chat** at the top of the panel. Find a panel again under **Panel chats** in thread details. Deleting or archiving the thread does the same to its panels.
 
-On mobile you can read a thread's panels and stop or continue them.
+On mobile you can read a thread's panels: each reply is headed with who wrote it and in which round. Reply `pause`, `pause now`, `resume`, `continue` or `stop` to control a panel, or `topic: ` followed by a new topic to replace it; any other message joins the discussion.

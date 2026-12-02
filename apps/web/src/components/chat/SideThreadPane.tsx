@@ -37,7 +37,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import ChatView from "../ChatView";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
-import { PanelAddToChat, PanelDeleteButton, PanelRoster } from "./PanelThreadPane";
+import { PanelAddToChat, PanelDeleteButton } from "./PanelThreadPane";
 import { BackgroundThreadContext } from "./backgroundThread";
 import { closeThreadFindIn } from "./threadFindStore";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -94,7 +94,6 @@ export default function SideThreadPane(props: {
   if (kind === "panel" && knownPanelId !== threadId) setKnownPanelId(threadId);
   const isSideChat = kind === "side-chat";
   const isPanel = kind === "panel" || knownPanelId === threadId;
-  const panel = projection?.thread?.panel;
   const canOperate = useEnvironmentScope(parentRef.environmentId, AuthOrchestrationOperateScope);
   const deleteThread = useAtomCommand(threadEnvironment.delete, { reportFailure: false });
   const confirmThreadDelete = useClientSettings((settings) => settings.confirmThreadDelete);
@@ -166,7 +165,6 @@ export default function SideThreadPane(props: {
       {isSideChat || isPanel ? (
         <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border pr-1 pl-3">
           <h2 className="min-w-0 flex-1 truncate text-xs font-medium">{title}</h2>
-          {isPanel && panel ? <PanelRoster panel={panel} /> : null}
           {isPanel ? (
             renderState === "missing" ? null : (
               <PanelAddToChat
