@@ -466,6 +466,7 @@ const correlateSnapshotWithSource = Effect.fn("ProviderRegistry.correlateSnapsho
             panelist: true,
             codeAgent: cap.readOnly === "enforced",
             panelistToolsRemoved: cap.panelistToolsRemoved === true,
+            ...(cap.runAccess === true ? { codeAgentRun: true } : {}),
           },
         };
   },

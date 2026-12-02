@@ -275,6 +275,8 @@ export const ServerProvider = Schema.Struct({
       panelist: Schema.Boolean,
       codeAgent: Schema.Boolean,
       panelistToolsRemoved: Schema.Boolean,
+      /** The code agent may run commands, with the project kept read-only by an OS sandbox. */
+      codeAgentRun: Schema.optional(Schema.Boolean),
     }),
   ),
   setup: Schema.optional(
