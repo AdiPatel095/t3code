@@ -723,7 +723,7 @@ describe("panel thread feed", () => {
       "reply:asking",
       { label: "Code agent not called", detail: "2 lookups already used this round" },
       "reply:lookup",
-      { label: "Lookup model was stopped after 5 minutes" },
+      { label: "Lookup model was stopped after 60 minutes" },
       { label: "Conclusion" },
       "reply:conclusion",
     ]);
