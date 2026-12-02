@@ -117,7 +117,10 @@ export function withCreationProvenance(
       return { ...rest, ...provenance };
     }
     case "panel.post":
-    case "panel.continue": {
+    case "panel.continue":
+    case "panel.pause":
+    case "panel.resume":
+    case "panel.topic.update": {
       const {
         createdBy: _actor,
         senderThreadId: _sender,

@@ -848,7 +848,7 @@ const layerBase: Layer.Layer<
           // Panel posts are runless, but sort after the latest existing run's items. The
           // post may start a new run in this same commit, so read the range before applying it.
           const latestPanelRun =
-            input.commandType === "panel.post"
+            input.commandType === "panel.post" || input.commandType === "panel.topic.update"
               ? (yield* sql<{ readonly ordinal: number }>`
                   SELECT ordinal FROM orchestration_v2_projection_runs
                   WHERE thread_id = ${input.threadId}

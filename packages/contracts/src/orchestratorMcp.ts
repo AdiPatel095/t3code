@@ -592,6 +592,7 @@ export const OrchestratorMcpPanelState = Schema.Literals([
   "stopped",
   "interrupted",
   "no_replies",
+  "paused",
 ]);
 export type OrchestratorMcpPanelState = typeof OrchestratorMcpPanelState.Type;
 
@@ -614,16 +615,17 @@ const OrchestratorMcpPanelRounds = Schema.Int.pipe(
 );
 
 export const OrchestratorMcpPanelInput = Schema.Struct({
-  action: Schema.Literals(["start", "post", "continue"]),
+  action: Schema.Literals(["start", "post", "continue", "pause", "resume", "update_topic"]),
   environmentId: OrchestratorMcpEnvironmentTarget,
   threadId: Schema.optional(Schema.NullOr(ThreadId)).annotate({
-    description: "post, continue: the panel.",
+    description: "post, continue, pause, resume, update_topic: the panel.",
   }),
   parentThreadId: Schema.optional(Schema.NullOr(ThreadId)).annotate({
     description: "start: thread the panel attaches to. Default: yours. Required outside a thread.",
   }),
   topic: Schema.optional(Schema.NullOr(Schema.String.check(Schema.isMaxLength(120_000)))).annotate({
-    description: "start: all the panel is told. Make it self-contained. Max 8000 chars.",
+    description:
+      "start, update_topic: all the panel is told. Make it self-contained. Max 8000 chars.",
   }),
   panelists: Schema.optional(
     Schema.NullOr(
@@ -644,7 +646,7 @@ export const OrchestratorMcpPanelInput = Schema.Struct({
     ),
   ).annotate({
     description:
-      "start: answers the panel's questions from the code (read-only) and the web, with source URLs. Codex, Claude or OpenCode. Costs the most per turn: pick a small model.",
+      'start: answers the panel\'s questions from the code and the web, with source URLs; with codeAccess "run" it also runs commands (Codex only). Codex, Claude or OpenCode. Costs the most per turn: pick a small model.',
   }),
   rounds: Schema.optional(Schema.NullOr(OrchestratorMcpPanelRounds)).annotate({
     description: "start: rounds per run, 1 to 5. Default 2.",
@@ -653,7 +655,14 @@ export const OrchestratorMcpPanelInput = Schema.Struct({
     Schema.NullOr(Schema.String.check(Schema.isMaxLength(120_000))),
   ).annotate({
     description:
-      'post: max 8000 chars. "@handle" addresses only those participants; "@code" asks the code agent.',
+      'post: max 8000 chars. "@handle" addresses only those participants; "@code" asks the code agent. During a run it joins the discussion.',
+  }),
+  now: Schema.optional(Schema.NullOr(Schema.Boolean)).annotate({
+    description: "pause: true stops the current speaker now. Default waits for it to finish.",
+  }),
+  codeAccess: Schema.optional(Schema.NullOr(Schema.Literals(["read", "run"]))).annotate({
+    description:
+      'start: "run" lets codeAgent run commands in the project (project files stay read-only). Needs Full access. Default "read".',
   }),
   clientRequestId: Schema.optional(OrchestratorMcpClientRequestId).annotate({
     description: clientRequestIdDescription,
@@ -666,6 +675,10 @@ export const OrchestratorMcpPanelResult = Schema.Struct({
   link: Schema.optional(Schema.String),
   state: OrchestratorMcpPanelState,
   handles: Schema.optional(Schema.Array(Schema.String)),
+  pausedBy: Schema.optional(Schema.Literals(["person", "agent", "restart", "agent_limit"])),
+  /** Participants sitting out, for example "@gemini-4-neon: usage limit". */
+  benched: Schema.optional(Schema.Array(Schema.String)),
+  codeAccess: Schema.optional(Schema.Literals(["read", "run"])),
 });
 export type OrchestratorMcpPanelResult = typeof OrchestratorMcpPanelResult.Type;
 

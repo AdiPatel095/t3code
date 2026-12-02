@@ -135,7 +135,10 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
   if (
     incoming.type === "panel.create" ||
     incoming.type === "panel.post" ||
-    incoming.type === "panel.continue"
+    incoming.type === "panel.continue" ||
+    incoming.type === "panel.pause" ||
+    incoming.type === "panel.resume" ||
+    incoming.type === "panel.topic.update"
   ) {
     const panels = yield* PanelChat.PanelChatService;
     switch (incoming.type) {
@@ -145,6 +148,12 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
         return yield* panels.post(incoming);
       case "panel.continue":
         return yield* panels.continue(incoming);
+      case "panel.pause":
+        return yield* panels.pause(incoming);
+      case "panel.resume":
+        return yield* panels.resume(incoming);
+      case "panel.topic.update":
+        return yield* panels.updateTopic(incoming);
     }
   }
   const command =

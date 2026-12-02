@@ -421,6 +421,10 @@ export const OrchestrationV2RuntimePolicyCapabilities = Schema.Struct({
     Schema.Struct({
       readOnly: Schema.Literals(["enforced", "declined"]),
       panelistToolsRemoved: Schema.Boolean,
+      /** The adapter resumes a participant's native conversation between turns. */
+      keepsConversation: Schema.optional(Schema.Boolean),
+      /** The code agent can run commands with the project kept read-only by an OS sandbox. */
+      runAccess: Schema.optional(Schema.Boolean),
     }),
   ),
 });
@@ -519,6 +523,7 @@ export const OrchestrationV2PanelTurnOutcome = Schema.Literals([
   "timed_out",
   "stopped",
   "interrupted",
+  "paused",
 ]);
 export type OrchestrationV2PanelTurnOutcome = typeof OrchestrationV2PanelTurnOutcome.Type;
 
@@ -530,8 +535,39 @@ export const OrchestrationV2PanelIdleReason = Schema.Literals([
   "stopped",
   "interrupted",
   "no_replies",
+  "paused",
 ]);
 export type OrchestrationV2PanelIdleReason = typeof OrchestrationV2PanelIdleReason.Type;
+
+/** What the code agent may do: read the project, or also run commands in an OS sandbox. */
+export const OrchestrationV2PanelAccess = Schema.Literals(["read", "run"]);
+export type OrchestrationV2PanelAccess = typeof OrchestrationV2PanelAccess.Type;
+
+export const OrchestrationV2PanelStance = Schema.Literals(["agree", "disagree"]);
+export type OrchestrationV2PanelStance = typeof OrchestrationV2PanelStance.Type;
+
+export const OrchestrationV2PanelPausedBy = Schema.Literals([
+  "person",
+  "agent",
+  "restart",
+  "agent_limit",
+]);
+export type OrchestrationV2PanelPausedBy = typeof OrchestrationV2PanelPausedBy.Type;
+
+export const OrchestrationV2PanelBenchReason = Schema.Literals([
+  "limited",
+  "unavailable",
+  "failed",
+  "timed_out",
+]);
+export type OrchestrationV2PanelBenchReason = typeof OrchestrationV2PanelBenchReason.Type;
+
+export const OrchestrationV2PanelContextReset = Schema.Literals([
+  "session_lost",
+  "resume_failed",
+  "settings_changed",
+]);
+export type OrchestrationV2PanelContextReset = typeof OrchestrationV2PanelContextReset.Type;
 
 export const OrchestrationV2PanelParticipant = Schema.Struct({
   id: TrimmedNonEmptyString,
@@ -541,8 +577,30 @@ export const OrchestrationV2PanelParticipant = Schema.Struct({
   driver: ProviderDriverKind,
   modelSelection: ModelSelection,
   toolsRemoved: Schema.Boolean,
+  /** Display label of the reasoning effort the participant runs at, resolved at creation. */
+  effort: Schema.optional(TrimmedNonEmptyString),
+  /** Code agent only; absent means "read". */
+  access: Schema.optional(OrchestrationV2PanelAccess),
 });
 export type OrchestrationV2PanelParticipant = typeof OrchestrationV2PanelParticipant.Type;
+
+/** A participant's mutable state: its kept conversation and its bench. */
+export const OrchestrationV2PanelSeat = Schema.Struct({
+  participantId: TrimmedNonEmptyString,
+  /** The provider thread that holds the participant's native conversation. */
+  providerThreadId: Schema.optional(ProviderThreadId),
+  /** Ordinal of the participant's last completed turn; its next delta starts after it. */
+  throughRunOrdinal: Schema.optional(NonNegativeInt),
+  /** Failed or timed-out turns in a row. */
+  misses: Schema.optional(NonNegativeInt),
+  benched: Schema.optional(
+    Schema.Struct({
+      reason: OrchestrationV2PanelBenchReason,
+      detail: Schema.optional(Schema.String.check(Schema.isMaxLength(300))),
+    }),
+  ),
+});
+export type OrchestrationV2PanelSeat = typeof OrchestrationV2PanelSeat.Type;
 
 export const OrchestrationV2PanelRequestRef = Schema.Union([
   Schema.Struct({ type: Schema.Literal("run"), runId: RunId }),
@@ -567,6 +625,15 @@ export const OrchestrationV2PanelRunOfRounds = Schema.Struct({
   roundAllPassed: Schema.Boolean,
   agreed: Schema.Boolean,
   roundsCompleted: NonNegativeInt,
+  /** Latest final-round position per panelist, read by the server from each reply's first line. */
+  stances: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        participantId: TrimmedNonEmptyString,
+        stance: OrchestrationV2PanelStance,
+      }),
+    ),
+  ),
 });
 export type OrchestrationV2PanelRunOfRounds = typeof OrchestrationV2PanelRunOfRounds.Type;
 
@@ -576,6 +643,8 @@ export const OrchestrationV2PanelCurrentTurn = Schema.Struct({
   kind: OrchestrationV2PanelTurnKind,
   round: NonNegativeInt,
   timedOut: Schema.Boolean,
+  /** Set by "pause now": the interrupt settles as `paused` and the turn goes back in the queue. */
+  pausing: Schema.optional(Schema.Boolean),
 });
 export type OrchestrationV2PanelCurrentTurn = typeof OrchestrationV2PanelCurrentTurn.Type;
 
@@ -596,8 +665,19 @@ export const OrchestrationV2PanelState = Schema.Struct({
   cursor: Schema.NullOr(TrimmedNonEmptyString),
   lookupsThisRound: NonNegativeInt,
   turnCount: NonNegativeInt,
-  /** A person's post or continue resets this count. */
+  /** Pre-v2 agent guard; decoded for old events, no longer written. */
   agentRunsInARow: Schema.optional(NonNegativeInt),
+  seats: Schema.optional(Schema.Array(OrchestrationV2PanelSeat)),
+  /** Pause after the current turn; only interjections a person asked for may start meanwhile. */
+  pauseRequested: Schema.optional(Schema.Boolean),
+  pausedBy: Schema.optional(OrchestrationV2PanelPausedBy),
+  /** The topic message chain; the last one is the current topic. Absent: the first message. */
+  topicMessageIds: Schema.optional(Schema.Array(MessageId)),
+  /** Model turns started since a person last acted on the panel. */
+  agentTurns: Schema.optional(NonNegativeInt),
+  /** Hashes of the normalized topic and roster at open, for refusing duplicate starts. */
+  topicKey: Schema.optional(TrimmedNonEmptyString),
+  rosterKey: Schema.optional(TrimmedNonEmptyString),
 });
 export type OrchestrationV2PanelState = typeof OrchestrationV2PanelState.Type;
 
@@ -610,6 +690,11 @@ export const OrchestrationV2PanelTurn = Schema.Struct({
   outcome: Schema.optional(OrchestrationV2PanelTurnOutcome),
   outcomeDetail: Schema.optional(Schema.String.check(Schema.isMaxLength(4_096))),
   lookup: Schema.optional(Schema.Literals(["requested", "limit_reached"])),
+  /** What the participant was sent: only what is new ("delta") or the whole discussion. */
+  context: Schema.optional(Schema.Literals(["delta", "full"])),
+  /** Why a participant that had a conversation got the whole discussion again. */
+  contextReset: Schema.optional(OrchestrationV2PanelContextReset),
+  stance: Schema.optional(OrchestrationV2PanelStance),
 });
 export type OrchestrationV2PanelTurn = typeof OrchestrationV2PanelTurn.Type;
 
@@ -3450,7 +3535,11 @@ export const OrchestrationV2Command = Schema.Union([
     parentThreadId: ThreadId,
     threadId: ThreadId,
     participants: Schema.Array(
-      Schema.Struct({ role: OrchestrationV2PanelRole, modelSelection: ModelSelection }),
+      Schema.Struct({
+        role: OrchestrationV2PanelRole,
+        modelSelection: ModelSelection,
+        access: Schema.optional(OrchestrationV2PanelAccess),
+      }),
     ),
     rounds: PositiveInt,
     topicMessageId: MessageId,
@@ -3476,6 +3565,37 @@ export const OrchestrationV2Command = Schema.Union([
     type: Schema.Literal("panel.continue"),
     commandId: CommandId,
     threadId: ThreadId,
+    /** Only the server sets these attribution fields. */
+    createdBy: Schema.optional(OrchestrationV2Actor),
+    senderThreadId: Schema.optional(ThreadId),
+    linkedSender: Schema.optional(OrchestrationV2LinkedSender),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("panel.pause"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    /** Stop the current speaker now; it goes again on resume. Default: after its reply. */
+    now: Schema.optional(Schema.Boolean),
+    /** Only the server sets these attribution fields. */
+    createdBy: Schema.optional(OrchestrationV2Actor),
+    senderThreadId: Schema.optional(ThreadId),
+    linkedSender: Schema.optional(OrchestrationV2LinkedSender),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("panel.resume"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    /** Only the server sets these attribution fields. */
+    createdBy: Schema.optional(OrchestrationV2Actor),
+    senderThreadId: Schema.optional(ThreadId),
+    linkedSender: Schema.optional(OrchestrationV2LinkedSender),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("panel.topic.update"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    messageId: MessageId,
+    text: Schema.String,
     /** Only the server sets these attribution fields. */
     createdBy: Schema.optional(OrchestrationV2Actor),
     senderThreadId: Schema.optional(ThreadId),

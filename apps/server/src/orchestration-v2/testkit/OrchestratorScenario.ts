@@ -141,6 +141,9 @@ function commandThreadIds(command: OrchestrationV2Command): ReadonlyArray<Thread
       return [command.parentThreadId, command.threadId];
     case "panel.post":
     case "panel.continue":
+    case "panel.pause":
+    case "panel.resume":
+    case "panel.topic.update":
     case "thread.create":
     case "thread.stop":
     case "thread.archive":

@@ -9,6 +9,7 @@ import {
   OrchestrationV2AppThread,
   OrchestrationV2ConversationMessage,
   OrchestrationV2ExecutionNode,
+  OrchestrationV2PanelAccess,
   OrchestrationV2PanelRole,
   OrchestrationV2PendingBackgroundTask,
   OrchestrationV2ProviderSession,
@@ -69,7 +70,15 @@ export const ProviderAdapterV2RuntimePolicy = Schema.Struct({
   cwd: Schema.NullOr(Schema.String),
   approvalPolicy: Schema.optional(Schema.Unknown),
   sandboxPolicy: Schema.optional(Schema.Unknown),
-  panel: Schema.optional(Schema.Struct({ role: OrchestrationV2PanelRole })),
+  panel: Schema.optional(
+    Schema.Struct({
+      role: OrchestrationV2PanelRole,
+      /** Code agent in run mode: commands run in an OS sandbox that keeps the project read-only. */
+      access: Schema.optional(OrchestrationV2PanelAccess),
+      /** Run mode's only writable folder, outside the project. */
+      scratchDir: Schema.optional(Schema.String),
+    }),
+  ),
   /**
    * The administrator's ceiling, when a managed policy sets one. `runtimeMode` is already under
    * it; adapters use it to refuse native mode choices a user makes beside T3 Code's own.

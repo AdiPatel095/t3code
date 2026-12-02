@@ -670,6 +670,9 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "panel.open":
     case "panel.post":
     case "panel.continue":
+    case "panel.pause":
+    case "panel.resume":
+    case "panel.topic.update":
     case "panel.turn.settle":
     case "thread.create":
     case "thread.archive":
@@ -16445,7 +16448,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   });
 
   const dispatchPanelControl = Effect.fn("Orchestrator.dispatchPanelControl")(function* (
-    command: Extract<OrchestrationV2Command, { type: "panel.post" | "panel.continue" }>,
+    command: Extract<
+      OrchestrationV2Command,
+      {
+        type:
+          | "panel.post"
+          | "panel.continue"
+          | "panel.pause"
+          | "panel.resume"
+          | "panel.topic.update";
+      }
+    >,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
     effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
   ) {
@@ -16455,6 +16468,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         commandType: command.type,
         cause,
       });
+    if (
+      command.type === "panel.pause" ||
+      command.type === "panel.resume" ||
+      command.type === "panel.topic.update"
+    ) {
+      return yield* reject("This panel chat action is not available yet.");
+    }
     const projection = yield* loadProjectionForCommand(command, ["runs"]);
     const { thread } = projection;
     const { panel } = thread;
@@ -16661,6 +16681,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         break;
       case "panel.post":
       case "panel.continue":
+      case "panel.pause":
+      case "panel.resume":
+      case "panel.topic.update":
         yield* dispatchPanelControl(command, events, effects);
         break;
       case "panel.turn.settle":

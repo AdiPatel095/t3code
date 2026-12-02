@@ -22,6 +22,7 @@ const idleStatus = {
   stopped: msg("Stopped", { $context: "panel status" }),
   interrupted: msg("Interrupted by a restart"),
   no_replies: msg("Stopped: no one could reply"),
+  paused: msg("Paused", { $context: "panel status" }),
 };
 
 export type PanelStatusKey =

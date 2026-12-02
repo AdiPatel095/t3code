@@ -42,6 +42,9 @@ import * as ThreadManagementService from "../ThreadManagementService.ts";
 type CreateCommand = Extract<OrchestrationV2Command, { type: "panel.create" }>;
 type PostCommand = Extract<OrchestrationV2Command, { type: "panel.post" }>;
 type ContinueCommand = Extract<OrchestrationV2Command, { type: "panel.continue" }>;
+type PauseCommand = Extract<OrchestrationV2Command, { type: "panel.pause" }>;
+type ResumeCommand = Extract<OrchestrationV2Command, { type: "panel.resume" }>;
+type TopicCommand = Extract<OrchestrationV2Command, { type: "panel.topic.update" }>;
 type PanelDispatch = Effect.Effect<
   Orchestrator.OrchestratorV2DispatchResult,
   PanelChatError | Orchestrator.OrchestratorV2Error
@@ -61,6 +64,9 @@ export class PanelChatService extends Context.Service<
     readonly create: (command: CreateCommand) => PanelDispatch;
     readonly post: (command: PostCommand) => PanelDispatch;
     readonly continue: (command: ContinueCommand) => PanelDispatch;
+    readonly pause: (command: PauseCommand) => PanelDispatch;
+    readonly resume: (command: ResumeCommand) => PanelDispatch;
+    readonly updateTopic: (command: TopicCommand) => PanelDispatch;
   }
 >()("t3/orchestration-v2/panel/PanelChatService") {}
 
@@ -278,7 +284,17 @@ const make = Effect.gen(function* () {
     orchestrator.dispatch(command),
   );
 
-  return PanelChatService.of({ create, post, continue: continuePanel });
+  const pause = Effect.fn("PanelChatService.pause")((command: PauseCommand) =>
+    orchestrator.dispatch(command),
+  );
+  const resume = Effect.fn("PanelChatService.resume")((command: ResumeCommand) =>
+    orchestrator.dispatch(command),
+  );
+  const updateTopic = Effect.fn("PanelChatService.updateTopic")((command: TopicCommand) =>
+    orchestrator.dispatch(command),
+  );
+
+  return PanelChatService.of({ create, post, continue: continuePanel, pause, resume, updateTopic });
 });
 
 export const layer = Layer.effect(PanelChatService, make);

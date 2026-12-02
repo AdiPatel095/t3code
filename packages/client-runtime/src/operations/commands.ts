@@ -268,6 +268,13 @@ export type PostToPanelInput = ThreadCommandInput & {
   readonly text: string;
 };
 
+export type PausePanelInput = ThreadCommandInput & {
+  /** Stop the current speaker now instead of after its reply. */
+  readonly now?: boolean;
+};
+
+export type UpdatePanelTopicInput = PostToPanelInput;
+
 export interface MergeThreadBackInput extends CommandMetadata {
   readonly sourceThreadId: ThreadId;
   readonly targetThreadId: ThreadId;
@@ -1201,6 +1208,41 @@ export const continuePanel = Effect.fn("EnvironmentCommands.continuePanel")(func
     commandId: yield* allocateCommandId(input),
     threadId: input.threadId,
   });
+});
+
+export const pausePanel = Effect.fn("EnvironmentCommands.pausePanel")(function* (
+  input: PausePanelInput,
+) {
+  return yield* dispatch({
+    type: "panel.pause",
+    commandId: yield* allocateCommandId(input),
+    threadId: input.threadId,
+    ...(input.now === true ? { now: true } : {}),
+  });
+});
+
+export const resumePanel = Effect.fn("EnvironmentCommands.resumePanel")(function* (
+  input: ThreadCommandInput,
+) {
+  return yield* dispatch({
+    type: "panel.resume",
+    commandId: yield* allocateCommandId(input),
+    threadId: input.threadId,
+  });
+});
+
+export const updatePanelTopic = Effect.fn("EnvironmentCommands.updatePanelTopic")(function* (
+  input: UpdatePanelTopicInput,
+) {
+  return yield* resendAfterSocketLoss(
+    dispatch({
+      type: "panel.topic.update",
+      commandId: yield* allocateCommandId(input),
+      threadId: input.threadId,
+      messageId: input.messageId,
+      text: input.text,
+    }),
+  );
 });
 
 export const stopPanel = Effect.fn("EnvironmentCommands.stopPanel")(function* (
