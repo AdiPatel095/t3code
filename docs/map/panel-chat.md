@@ -2,7 +2,7 @@
 
 A panel chat is a side thread (`lineage.sideChat`) attached to a main thread. 2–5 panelists (tool-less models) take turns in rounds; the first panelist who is not benched writes the conclusion. An optional code agent (`@code`) answers `@code` lines and addressed posts; with `access: "run"` (Codex only) it runs commands in an OS sandbox that keeps the project read-only. People start panels from the web setup dialog; agents use the `t3_panel` MCP tool; the official mobile app controls a panel with plain messages.
 
-Last verified: 2026-12-01 (panel chat v2, branch `panel-chat-v2`). Root map: [APPLICATION_MAP.md](../../APPLICATION_MAP.md). Design: `~/Programs/CIT/handoff/2026-11-24-or-might-agent-panels/specs/panel-chat-v2-design.md` (outside the repo).
+Last verified: 2026-12-02 (panel chat v2, branch `panel-chat-v2`, installed on the Linux box and checked with a live panel). Root map: [APPLICATION_MAP.md](../../APPLICATION_MAP.md). Design: `~/Programs/CIT/handoff/2026-11-24-or-might-agent-panels/specs/panel-chat-v2-design.md` (outside the repo).
 
 ## Files
 
@@ -43,5 +43,7 @@ Last verified: 2026-12-01 (panel chat v2, branch `panel-chat-v2`). Root map: [AP
 - Panel state changes only through `panel.updated`; every new field is optional so pre-v2 events decode (they continue with an opening prompt).
 - Seats advance only on `replied`/`passed`, so a failed or cut turn's next delta repeats rather than skips.
 - Run mode needs an OS sandbox that keeps the project read-only: Codex only (`runAccess`); Claude reports `false` (its Linux sandbox needs `socat` and isolates localhost).
+- Codex run mode runs in its own PID namespace without the systemd user bus. `ps` sees only the sandbox, and `systemctl --user` fails with "Failed to connect to bus". Live numbers come from `/sys/fs/cgroup`, `/proc/loadavg`, `free`, `journalctl --user`, log files and localhost HTTP (checked live on 2026-12-02).
+- On a finished panel, `pause` and `resume` are refused ("This panel chat is not running." / "Nothing to resume. Continue starts new rounds."); `continue` starts new rounds.
 - Prompt budget is 96,000 characters (below the provider's 120,000-character turn input limit).
 - Tests: `apps/server/src/orchestration-v2/panel/*.test.ts` (scheduler, prompts, transcript, presentation, scratch, service, `PanelOrchestration.test.ts`), `ThreadMessageIntake.test.ts`, `RuntimePolicy.test.ts`, adapter tests, `apps/server/src/mcp/PanelMcpService.test.ts`, `packages/shared/src/panelChat.test.ts`, `packages/client-runtime/src/panelChat.test.ts`, `apps/web/src/components/chat/MessagesTimeline.logic.test.ts`.
