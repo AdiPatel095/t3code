@@ -292,6 +292,7 @@ it.effect("answers Grok panel permissions under the supervised provider policy",
     assert.deepEqual(flavor.capabilities.runtimePolicy?.panelChat, {
       readOnly: "declined",
       panelistToolsRemoved: false,
+      keepsConversation: false,
     });
     for (const role of ["panelist", "code_agent"] as const) {
       const policy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({

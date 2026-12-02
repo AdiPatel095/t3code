@@ -1,4 +1,5 @@
 import { remapComposerContextAttachments } from "@t3tools/shared/composerContextReferences";
+import { panelPlainControl } from "@t3tools/shared/panelChat";
 import { appendUserInputAttachmentPaths } from "../provider/userInputAttachments.ts";
 import {
   AuthProvidersManageScope,
@@ -124,6 +125,57 @@ export const withQueuedAttachmentsOnSignOutText = Effect.fn(
 });
 
 /**
+ * A person's message to a panel chat from a client that only sends ordinary messages, such as the
+ * official mobile app: a control word controls the panel, anything else is a post.
+ */
+const dispatchPanelMessage = Effect.fn("ThreadMessageIntake.dispatchPanelMessage")(function* (
+  command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
+) {
+  const panels = yield* PanelChat.PanelChatService;
+  const { commandId, threadId, messageId } = command;
+  if (command.attachments.length > 0) {
+    return yield* new PanelChat.PanelChatError({
+      commandId,
+      message: "Panel chats take text only. Send the message without attachments.",
+    });
+  }
+  const control = panelPlainControl(command.text);
+  switch (control?.type) {
+    case "pause":
+      return yield* panels.pause({
+        type: "panel.pause",
+        commandId,
+        threadId,
+        ...(control.now ? { now: true } : {}),
+      });
+    case "resume":
+      return yield* panels.resume({ type: "panel.resume", commandId, threadId });
+    case "continue":
+      return yield* panels.continue({ type: "panel.continue", commandId, threadId });
+    case "stop": {
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      return yield* threads.dispatch({ type: "thread.stop", commandId, threadId });
+    }
+    case "topic":
+      return yield* panels.updateTopic({
+        type: "panel.topic.update",
+        commandId,
+        threadId,
+        messageId,
+        text: control.text,
+      });
+    case undefined:
+      return yield* panels.post({
+        type: "panel.post",
+        commandId,
+        threadId,
+        messageId,
+        text: command.text,
+      });
+  }
+});
+
+/**
  * `sender.managesProviders` is whether the caller holds `providers:manage`. RPC authorization
  * has already checked every command whose payload shows a provider sign-out; a queued edit
  * that keeps its attachments is the one case decided here.
@@ -155,6 +207,17 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
       case "panel.topic.update":
         return yield* panels.updateTopic(incoming);
     }
+  }
+  if (
+    incoming.type === "message.dispatch" &&
+    incoming.createdBy !== "agent" &&
+    incoming.guestMessageId === undefined &&
+    incoming.notification === undefined
+  ) {
+    const shell = yield* (yield* ThreadManagement.ThreadManagementService).getThreadShell(
+      incoming.threadId,
+    );
+    if (shell?.panel !== undefined) return yield* dispatchPanelMessage(incoming);
   }
   const command =
     incoming.type === "message.dispatch"

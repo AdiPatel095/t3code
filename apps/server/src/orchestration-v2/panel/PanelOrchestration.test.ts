@@ -27,7 +27,7 @@ import {
   TurnItemId,
 } from "@t3tools/contracts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 import {
   PANEL_CODE_AGENT_REPLY_LIMIT_MS,
@@ -153,6 +153,7 @@ function fakeAdapter(
   capabilities: OrchestrationV2ProviderCapabilities,
   reply: Ref.Ref<Reply>,
   seenTurns: SeenTurns,
+  failingResumes: Ref.Ref<number>,
 ): ProviderAdapter.ProviderAdapterV2["Service"] {
   return {
     instanceId,
@@ -209,7 +210,19 @@ function fakeAdapter(
                 updatedAt: now,
               };
             }),
-          resumeThread: ({ providerThread }) => Effect.succeed(providerThread),
+          resumeThread: ({ providerThread }) =>
+            Ref.modify(failingResumes, (count) => [count > 0, Math.max(0, count - 1)]).pipe(
+              Effect.flatMap((fails) =>
+                fails
+                  ? Effect.fail(
+                      new ProviderAdapter.ProviderAdapterProtocolError({
+                        driver,
+                        detail: "the native thread is gone",
+                      }),
+                    )
+                  : Effect.succeed(providerThread),
+              ),
+            ),
           startTurn: (turn) =>
             Effect.gen(function* () {
               yield* Ref.update(seenTurns, (turns) => [...turns, turn]);
@@ -358,12 +371,14 @@ const panelFixture = Effect.gen(function* () {
   const reply = yield* Ref.make<Reply>({ text: "Keep one queue for the application." });
   const availability = yield* Ref.make<Availability>("ready");
   const seenTurns = yield* Ref.make<ReadonlyArray<ProviderAdapter.ProviderAdapterV2TurnInput>>([]);
+  const failingResumes = yield* Ref.make(0);
   const codexAdapter = fakeAdapter(
     codex,
     ProviderDriverKind.make("codex"),
     CodexProviderCapabilitiesV2,
     reply,
     seenTurns,
+    failingResumes,
   );
   const claudeAdapter = fakeAdapter(
     claude,
@@ -377,6 +392,7 @@ const panelFixture = Effect.gen(function* () {
     },
     reply,
     seenTurns,
+    failingResumes,
   );
   const codexSnapshot = providerSnapshot(codex, codexAdapter.driver, "Codex");
   const claudeSnapshot = providerSnapshot(claude, claudeAdapter.driver, "Claude");
@@ -456,7 +472,7 @@ const panelFixture = Effect.gen(function* () {
     PanelTurnReactor.layer,
     ProviderRuntimeRecovery.layer,
   ).pipe(Layer.provideMerge(ThreadManagement.layer), Layer.provideMerge(dependencies));
-  return { cwd, layer, reply, availability, seenTurns };
+  return { cwd, layer, reply, availability, seenTurns, failingResumes };
 }).pipe(Effect.provide(NodeServices.layer));
 
 const dispatchClient = (command: OrchestrationV2Command) =>
@@ -636,12 +652,21 @@ it.effect(
               runId: null,
               panelParticipantId: undefined,
             },
-            { id: run.userMessageId, text: "", runId: run.id, panelParticipantId: "p1" },
+            {
+              id: run.userMessageId,
+              text: "**Panel Model · Low** · round 1 of 1",
+              runId: run.id,
+              panelParticipantId: "p1",
+            },
           ],
         );
         const topic = projection.messages.find(({ id }) => id === createPanel.topicMessageId);
         assert.include(topic, { createdBy: "user", creationSource: "web" });
         assert.isUndefined(thread.panel?.agentRunsInARow);
+        assert.include(thread.panel, { agentTurns: 1 });
+        assert.deepEqual(thread.panel?.topicMessageIds, [createPanel.topicMessageId]);
+        assert.isString(thread.panel?.topicKey);
+        assert.isString(thread.panel?.rosterKey);
         const items = projection.turnItems.filter((item) => item.type === "user_message");
         assert.lengthOf(items, 2);
         assert.include(items[0], {
@@ -652,7 +677,7 @@ it.effect(
         });
         assert.include(items[1], {
           messageId: run.userMessageId,
-          text: "",
+          text: "**Panel Model · Low** · round 1 of 1",
           panelParticipantId: "p1",
         });
         assert.deepEqual((yield* orchestrator.getThreadShell(panelThreadId))?.panel, {
@@ -675,146 +700,145 @@ it.effect(
     }),
 );
 
-it.effect.each(["post", "continue"] as const)(
-  "limits consecutive agent runs until a person's %s resets the count",
-  (action) =>
-    Effect.gen(function* () {
-      const fixture = yield* panelFixture;
-      yield* Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
-        const panels = yield* PanelChat.PanelChatService;
-        const linkOrigin = { sessionId: "panel-link", label: "Linked environment" };
-        const linkedSender = {
-          environmentId: EnvironmentId.make("environment:panel-sender"),
-          threadId: ThreadId.make("thread:panel-sender"),
-          title: "Agent sender",
-        };
-        const post: Extract<OrchestrationV2Command, { type: "panel.post" }> = {
-          type: "panel.post",
-          commandId: CommandId.make("command:agent-panel-post"),
-          threadId: panelThreadId,
-          messageId: MessageId.make("message:agent-panel-post"),
-          text: "@panel-model Consider this option.",
-          createdBy: "agent",
-          linkedSender,
-        };
-        const agentContinue = (id: string) =>
-          panels.continue({
-            type: "panel.continue",
-            commandId: CommandId.make(id),
-            threadId: panelThreadId,
-            createdBy: "agent",
-          });
-        const stop = Effect.fn("PanelTest.stopAgentRun")(function* (id: string) {
-          yield* orchestrator.dispatch({
-            type: "thread.stop",
-            commandId: CommandId.make(id),
-            threadId: panelThreadId,
-          });
-          yield* settleCurrent(false);
-        });
-        const count = () =>
-          orchestrator
-            .getThreadRecords(panelThreadId, [])
-            .pipe(Effect.map(({ thread }) => thread.panel?.agentRunsInARow));
+it.effect("pauses an agent-driven panel at the turn guard until a person resumes it", () =>
+  Effect.gen(function* () {
+    const fixture = yield* panelFixture;
+    yield* Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const panels = yield* PanelChat.PanelChatService;
+      const sink = yield* EventSink.EventSinkV2;
+      const linkOrigin = { sessionId: "panel-link", label: "Linked environment" };
+      const linkedSender = {
+        environmentId: EnvironmentId.make("environment:panel-sender"),
+        threadId: ThreadId.make("thread:panel-sender"),
+        title: "Agent sender",
+      };
+      const read = () =>
+        orchestrator.getThreadRecords(panelThreadId, []).pipe(Effect.map(({ thread }) => thread));
+      const agentAction = (
+        type: "panel.resume" | "panel.continue",
+        id: string,
+      ): Extract<OrchestrationV2Command, { type: "panel.resume" | "panel.continue" }> => ({
+        type,
+        commandId: CommandId.make(id),
+        threadId: panelThreadId,
+        createdBy: "agent",
+      });
 
-        yield* createParent(fixture.cwd);
-        yield* panels.create({
+      yield* createParent(fixture.cwd);
+      yield* panels.create({
+        ...createPanel,
+        createdBy: "agent",
+        creationSource: "mcp",
+        senderThreadId: parentThreadId,
+        linkOrigin,
+        participants: [
+          panelist({ instanceId: codex, model }),
+          panelist(selection(codex, "high")),
+          codeAgent({ instanceId: codex, model: alternateModel }),
+        ],
+      });
+      const opened = yield* orchestrator.getThreadProjection(panelThreadId);
+      assert.deepEqual(opened.thread.linkOrigin, linkOrigin);
+      assert.equal(opened.thread.panel?.agentTurns, 1);
+      assert.isUndefined(opened.thread.panel?.agentRunsInARow);
+      assert.deepEqual(
+        opened.thread.panel?.participants.map(({ modelSelection }) => modelSelection),
+        [
+          selection(codex, "low"),
+          selection(codex, "high"),
+          { instanceId: codex, model: alternateModel },
+        ],
+      );
+      assert.include(
+        opened.messages.find(({ id }) => id === createPanel.topicMessageId),
+        { createdBy: "agent", creationSource: "mcp", senderThreadId: parentThreadId },
+      );
+      const post: Extract<OrchestrationV2Command, { type: "panel.post" }> = {
+        type: "panel.post",
+        commandId: CommandId.make("command:agent-panel-post"),
+        threadId: panelThreadId,
+        messageId: MessageId.make("message:agent-panel-post"),
+        text: "Consider this option.",
+        createdBy: "agent",
+        linkedSender,
+      };
+      yield* panels.post(post);
+      assert.isTrue((yield* panels.post(post)).replayed);
+      const posted = yield* orchestrator.getThreadProjection(panelThreadId);
+      assert.deepInclude(
+        posted.messages.find(({ id }) => id === post.messageId),
+        { createdBy: "agent", creationSource: "mcp", linkedSender },
+      );
+      assert.lengthOf(posted.runs, 1);
+
+      // The guard trips before the next turn starts and holds it at the head of the queue.
+      const thread = yield* read();
+      yield* sink.writeWithEffects({
+        events: [
+          {
+            id: EventId.make("event:panel-agent-turns"),
+            type: "panel.updated",
+            threadId: panelThreadId,
+            providerInstanceId: thread.providerInstanceId,
+            occurredAt: yield* DateTime.now,
+            payload: { ...thread, panel: { ...thread.panel!, agentTurns: 100 } },
+          },
+        ],
+        effects: [],
+      });
+      yield* settleCurrent();
+      const held = yield* read();
+      assert.include(held.panel, {
+        status: "idle",
+        idleReason: "paused",
+        pausedBy: "agent_limit",
+      });
+      assert.include(held.panel?.queue[0], { participantId: "p2", kind: "reply" });
+      const limitMessage =
+        "This panel chat ran 100 turns without a person and is paused. A person resumes it in T3 Code.";
+      for (const command of [
+        agentAction("panel.resume", "command:agent-resume-limit"),
+        agentAction("panel.continue", "command:agent-continue-limit"),
+      ]) {
+        const refused = yield* (
+          command.type === "panel.resume" ? panels.resume(command) : panels.continue(command)
+        ).pipe(Effect.flip);
+        assert.equal(userFacingDispatchErrorMessage(refused), limitMessage);
+      }
+      const another = yield* panels
+        .create({
           ...createPanel,
+          commandId: CommandId.make("command:agent-panel-while-held"),
+          threadId: ThreadId.make("thread:agent-panel-while-held"),
+          topicMessageId: MessageId.make("message:agent-panel-while-held"),
+          topic: "A different question",
           createdBy: "agent",
           creationSource: "mcp",
-          senderThreadId: parentThreadId,
-          linkOrigin,
-          participants: [
-            panelist({ instanceId: codex, model }),
-            panelist(selection(codex, "high")),
-            codeAgent({ instanceId: codex, model: alternateModel }),
-          ],
-        });
-        const opened = yield* orchestrator.getThreadProjection(panelThreadId);
-        assert.deepEqual(opened.thread.linkOrigin, linkOrigin);
-        assert.equal(opened.thread.panel?.agentRunsInARow, 1);
-        assert.deepEqual(
-          opened.thread.panel?.participants.map(({ modelSelection }) => modelSelection),
-          [
-            selection(codex, "low"),
-            selection(codex, "high"),
-            { instanceId: codex, model: alternateModel },
-          ],
-        );
-        assert.deepEqual(opened.runs[0]?.modelSelection, selection(codex, "low"));
-        assert.include(
-          opened.messages.find(({ id }) => id === createPanel.topicMessageId),
-          {
-            createdBy: "agent",
-            creationSource: "mcp",
-            senderThreadId: parentThreadId,
-          },
-        );
+        })
+        .pipe(Effect.flip);
+      assert.equal(
+        userFacingDispatchErrorMessage(another),
+        'Panel chat "How should we simplify the queue?" is waiting for a person. Starting another is not allowed until a person resumes or stops it.',
+      );
 
-        yield* panels.post(post);
-        assert.isTrue((yield* panels.post(post)).replayed);
-        const posted = yield* orchestrator.getThreadProjection(panelThreadId);
-        assert.equal(posted.thread.panel?.agentRunsInARow, 2);
-        assert.deepInclude(
-          posted.messages.find(({ id }) => id === post.messageId),
-          {
-            createdBy: "agent",
-            creationSource: "mcp",
-            linkedSender,
-          },
-        );
-        assert.include(
-          posted.turnItems.find(
-            (item) => item.type === "user_message" && item.messageId === post.messageId,
-          ),
-          {
-            createdBy: "agent",
-            creationSource: "mcp",
-          },
-        );
-        yield* panels.post({
-          ...post,
-          commandId: CommandId.make("command:second-agent-panel-post"),
-          messageId: MessageId.make("message:second-agent-panel-post"),
-        });
-        assert.equal(yield* count(), 3);
-        yield* settleCurrent();
-        yield* settleCurrent();
-        yield* agentContinue("command:agent-continue");
-        assert.isTrue((yield* agentContinue("command:agent-continue")).replayed);
-        assert.equal(yield* count(), 4);
-        const running = yield* agentContinue("command:agent-continue-running").pipe(Effect.flip);
-        assert.equal(
-          userFacingDispatchErrorMessage(running),
-          "This panel chat is already running.",
-        );
-        const limitMessage =
-          "This panel has had 4 agent-started runs in a row. A person must continue it in T3 Code, or start a new panel.";
-        const cappedPost = yield* panels
-          .post({
-            ...post,
-            commandId: CommandId.make("command:agent-post-capped"),
-            messageId: MessageId.make("message:agent-post-capped"),
-          })
-          .pipe(Effect.flip);
-        assert.equal(userFacingDispatchErrorMessage(cappedPost), limitMessage);
-        yield* stop("command:stop-at-limit");
-        const capped = yield* agentContinue("command:agent-continue-capped").pipe(Effect.flip);
-        assert.equal(userFacingDispatchErrorMessage(capped), limitMessage);
-        assert.equal(yield* count(), 4);
-
-        if (action === "post") {
-          yield* postPanel("message:person-resets-panel", "@panel-model Try again.");
-        } else {
-          yield* continuePanel("command:person-resets-panel");
-        }
-        assert.equal(yield* count(), 0);
-        yield* stop("command:stop-after-reset");
-        yield* agentContinue("command:agent-continue-after-reset");
-        assert.equal(yield* count(), 1);
-      }).pipe(Effect.provide(fixture.layer));
-    }),
+      yield* dispatchClient({
+        type: "panel.resume",
+        commandId: CommandId.make("command:person-resumes"),
+        threadId: panelThreadId,
+      });
+      const resumed = yield* read();
+      assert.include(resumed.panel, { status: "running", agentTurns: 1 });
+      assert.equal(resumed.panel?.current?.participantId, "p2");
+      const notices = (yield* orchestrator.getThreadProjection(panelThreadId)).messages
+        .filter((message) => message.panelParticipantId === "panel")
+        .map((message) => message.text);
+      assert.includeMembers(notices, [
+        'Paused: 100 turns ran without a person. Reply "resume" to continue.',
+        "Resumed.",
+      ]);
+    }).pipe(Effect.provide(fixture.layer));
+  }),
 );
 
 it.effect("counts only running agent-started panels toward the parent limit", () =>
@@ -828,6 +852,7 @@ it.effect("counts only running agent-started panels toward the parent limit", ()
         commandId: CommandId.make(`command:${id}`),
         threadId: ThreadId.make(`thread:${id}`),
         topicMessageId: MessageId.make(`message:${id}`),
+        topic: `Question for ${id}`,
         createdBy: "agent" as const,
         creationSource: "mcp" as const,
       });
@@ -889,23 +914,64 @@ it.effect("settles two panelist replies and the first panelist's conclusion", ()
         current: null,
         cursor: "p2",
       });
-      assert.equal(new Set(projection.runs.map((run) => run.providerThreadId)).size, 3);
-      assert.isTrue(
+      // The conclusion writer continues its own conversation with only what is new.
+      const [first, second, conclusion] = projection.runs;
+      assert.equal(conclusion?.providerThreadId, first?.providerThreadId);
+      assert.notEqual(second?.providerThreadId, first?.providerThreadId);
+      assert.deepEqual(
+        projection.runs.map((run) => run.panelTurn?.context),
+        ["full", "full", "delta"],
+      );
+      assert.deepEqual(projection.thread.panel?.seats, [
+        {
+          participantId: "p1",
+          throughRunOrdinal: conclusion!.ordinal,
+          providerThreadId: first!.providerThreadId!,
+        },
+        {
+          participantId: "p2",
+          throughRunOrdinal: second!.ordinal,
+          providerThreadId: second!.providerThreadId!,
+        },
+      ]);
+      const concluded = (yield* Ref.get(fixture.seenTurns)).find(
+        (turn) => turn.runId === conclusion?.id,
+      )?.message.text;
+      assert.isTrue(concluded?.startsWith("New since your last turn:\n"));
+      assert.include(
+        concluded,
+        '<message from="@panel-model-2">Keep one queue for the application.</message>',
+      );
+      assert.notInclude(concluded, '<message from="@panel-model">');
+      assert.notInclude(concluded, "How to take part:");
+      assert.include(concluded, "Positions recorded by T3 Code in the final round:");
+      assert.deepEqual(
         projection.messages
           .filter((message) => message.role === "user" && message.runId !== null)
-          .every((message) => message.text === ""),
+          .map((message) => message.text),
+        [
+          "**Panel Model · Low** · round 1 of 1",
+          "**Panel Model · High** · round 1 of 1",
+          "**Conclusion** · written by Panel Model · Low",
+        ],
+      );
+      assert.deepEqual(
+        projection.messages
+          .filter((message) => message.panelParticipantId === "panel")
+          .map((message) => message.text),
+        ["Concluded after 1 round: 0 of 2 agreed."],
       );
     }).pipe(Effect.provide(fixture.layer));
   }),
 );
 
-it.effect("keeps just the latest post as the next queue while storing every post", () =>
+it.effect("lets posts join a running panel and answers addressed ones next", () =>
   Effect.gen(function* () {
     const fixture = yield* panelFixture;
     yield* Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       yield* createParent(fixture.cwd);
-      yield* dispatchClient(createPanel);
+      yield* dispatchClient({ ...createPanel, rounds: 2 });
       const refused = yield* continuePanel("command:continue-running").pipe(Effect.flip);
       assert.equal(userFacingDispatchErrorMessage(refused), "This panel chat is already running.");
       const beforeRunningPost = yield* orchestrator.getThreadProjection(panelThreadId);
@@ -913,34 +979,55 @@ it.effect("keeps just the latest post as the next queue while storing every post
       yield* postPanel("message:addressed-post", " @panel-model-2 What about retries? ");
       const pending = yield* orchestrator.getThreadProjection(panelThreadId);
       assert.lengthOf(pending.runs, 1);
-      assert.deepEqual(pending.thread.panel?.pendingPost, {
-        messageId: MessageId.make("message:addressed-post"),
-        mentionedParticipantIds: ["p2"],
-      });
+      assert.isNull(pending.thread.panel?.pendingPost);
+      assert.deepEqual(pending.thread.panel?.queue.slice(0, 2), [
+        {
+          participantId: "p2",
+          kind: "reply",
+          round: 1,
+          askedBy: "user",
+          request: { type: "message", messageId: MessageId.make("message:addressed-post") },
+        },
+        { participantId: "p2", kind: "reply", round: 1 },
+      ]);
 
       yield* settleCurrent();
-      const next = yield* orchestrator.getThreadProjection(panelThreadId);
-      assert.deepEqual(next.runs[1]?.panelTurn, {
+      const answering = yield* orchestrator.getThreadProjection(panelThreadId);
+      assert.deepInclude(answering.runs[1]?.panelTurn, {
         participantId: "p2",
         kind: "reply",
-        round: 0,
-        totalRounds: 0,
+        round: 1,
         askedBy: "user",
       });
-      assert.isNull(next.thread.panel?.pendingPost);
-      assert.sameMembers(
-        next.messages
-          .filter((message) => message.role === "user" && message.runId === null)
-          .map((message) => message.text),
-        [createPanel.topic.trim(), "Continue in order.", "@panel-model-2 What about retries?"],
+      assert.equal(
+        answering.messages.find((message) => message.id === answering.runs[1]?.userMessageId)?.text,
+        "**Panel Model · High** · answering you",
       );
       yield* settleCurrent();
-      const answered = yield* orchestrator.getThreadProjection(panelThreadId);
-      assert.lengthOf(answered.runs, 2);
-      assert.equal(answered.thread.panel?.idleReason, "answered");
+      const resumedRound = yield* orchestrator.getThreadProjection(panelThreadId);
+      assert.deepInclude(resumedRound.runs[2]?.panelTurn, {
+        participantId: "p2",
+        kind: "reply",
+        round: 1,
+      });
+      assert.isUndefined(resumedRound.runs[2]?.panelTurn?.askedBy);
+      yield* finishRun(panelThreadId, resumedRound.runs[2]!.id);
+      const seen = yield* Ref.get(fixture.seenTurns);
+      const answerPrompt = seen.find((turn) => turn.runId === answering.runs[1]?.id)?.message.text;
+      assert.include(answerPrompt, '<message from="user">Continue in order.</message>');
+      assert.include(
+        answerPrompt,
+        '<message from="user">@panel-model-2 What about retries?</message>',
+      );
+      assert.isTrue(
+        answerPrompt?.endsWith(
+          "The user addressed you directly in their latest message. Answer it.",
+        ),
+      );
+      const roundPrompt = seen.find((turn) => turn.runId === resumedRound.runs[2]?.id)?.message
+        .text;
+      assert.isTrue(roundPrompt?.startsWith("Nothing new since your last turn."));
 
-      yield* postPanel("message:idle-post", "One more question.");
-      const reopened = yield* orchestrator.getThreadProjection(panelThreadId);
       const runOrdinals = (projection: typeof pending, runIndex: number) =>
         projection.turnItems
           .filter((item) => item.runId === projection.runs[runIndex]!.id)
@@ -950,17 +1037,40 @@ it.effect("keeps just the latest post as the next queue while storing every post
           (item) => item.type === "user_message" && item.runId === null && item.messageId === id,
         )!.ordinal;
       const runningPost = postOrdinal(pending, "message:open-post");
-      const idlePost = postOrdinal(reopened, "message:idle-post");
       assert.deepEqual(
-        [runningPost, postOrdinal(pending, "message:addressed-post"), idlePost],
+        [runningPost, postOrdinal(pending, "message:addressed-post")],
         [
           Math.max(...runOrdinals(beforeRunningPost, 0)) + 1,
           Math.max(...runOrdinals(beforeRunningPost, 0)) + 2,
-          Math.max(...runOrdinals(answered, 1)) + 1,
         ],
       );
-      assert.isBelow(runningPost, Math.min(...runOrdinals(next, 1)));
-      assert.isBelow(idlePost, Math.min(...runOrdinals(reopened, 2)));
+      assert.isBelow(runningPost, Math.min(...runOrdinals(answering, 1)));
+    }).pipe(Effect.provide(fixture.layer));
+  }),
+);
+
+it.effect("adds a round for a post in the final round", () =>
+  Effect.gen(function* () {
+    const fixture = yield* panelFixture;
+    yield* Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      yield* createParent(fixture.cwd);
+      yield* dispatchClient(createPanel);
+      yield* settleCurrent();
+      yield* postPanel("message:final-post", "One more constraint.");
+      const { thread } = yield* orchestrator.getThreadRecords(panelThreadId, []);
+      assert.equal(thread.panel?.run?.totalRounds, 2);
+      assert.deepEqual(
+        thread.panel?.queue.map(({ participantId, round }) => [participantId, round]),
+        [
+          ["p1", 2],
+          ["p2", 2],
+        ],
+      );
+      const notices = (yield* orchestrator.getThreadProjection(panelThreadId)).messages
+        .filter((message) => message.panelParticipantId === "panel")
+        .map((message) => message.text);
+      assert.deepEqual(notices, ["Round 2 added so everyone can answer the new message."]);
     }).pipe(Effect.provide(fixture.layer));
   }),
 );
@@ -1568,18 +1678,24 @@ it.effect(
         assert.deepEqual(secondInput?.runtimePolicy?.panel, { role: "panelist" });
         assert.isUndefined(secondInput?.appContext);
         const userInput = seen.find((turn) => turn.runId === userLookup.id);
+        // Each question gets its own answer, oldest first, in the code agent's kept conversation.
+        assert.isTrue(
+          userInput?.message.text.startsWith("New in the discussion since your last answer:\n"),
+        );
         assert.include(
           userInput?.message.text,
-          'Requests to answer:\n<message from="user">@code Find the queue tests.</message>',
+          'Requests to answer:\n<message from="user">@code What about the tests?</message>',
         );
         assert.notInclude(userInput?.message.text, "Do not use this later post yet.");
         const projection = yield* readPanel;
-        assert.deepEqual(
-          projection.messages
-            .filter((message) => message.panelParticipantId !== undefined)
-            .map((message) => message.text),
-          ["", "", "", ""],
-        );
+        const presented = projection.messages
+          .filter((message) => message.panelParticipantId !== undefined)
+          .map((message) => message.text);
+        assert.include(presented, "**Code agent** (Panel Model) · answering you");
+        // No marker header or notice ever reaches a provider.
+        for (const turn of seen) {
+          for (const text of presented) assert.notInclude(turn.message.text, text);
+        }
         const persistedMessages = yield* sink
           .stream({ threadId: panelThreadId, eventType: "message.updated" })
           .pipe(
@@ -1611,7 +1727,11 @@ it.effect.each(["disabled", "uninstalled", "signed-out", "model-removed"] as con
         yield* createParent(fixture.cwd);
         yield* dispatchClient({
           ...createPanel,
-          participants: [panelist(selection(codex, "low")), panelist(selection(claude, "low"))],
+          participants: [
+            panelist(selection(codex, "low")),
+            panelist(selection(claude, "low")),
+            panelist({ instanceId: claude, model: alternateModel }),
+          ],
         });
         yield* Ref.set(fixture.availability, availability);
         const { thread } = yield* engine.getThreadRecords(panelThreadId, []);
@@ -1788,7 +1908,7 @@ it.effect(
     }),
 );
 
-it.effect("sweeps an in-flight panel to interrupted without starting another turn", () =>
+it.effect("sweeps an in-flight panel into a pause without starting another turn", () =>
   Effect.gen(function* () {
     const fixture = yield* panelFixture;
     yield* Effect.gen(function* () {
@@ -1802,13 +1922,22 @@ it.effect("sweeps an in-flight panel to interrupted without starting another tur
       const projection = yield* engine.getThreadProjection(panelThreadId);
       assert.include(projection.thread.panel, {
         status: "idle",
-        idleReason: "interrupted",
-        cursor: "p1",
+        idleReason: "paused",
+        pausedBy: "restart",
         current: null,
+      });
+      assert.deepEqual(projection.thread.panel?.queue[0], {
+        participantId: "p1",
+        kind: "reply",
+        round: 1,
       });
       assert.deepEqual(
         projection.runs.map((run) => run.status),
         ["cancelled"],
+      );
+      assert.include(
+        projection.messages.map((message) => message.text),
+        'Paused: the server restarted. Round 1 of 1, next: Panel Model · Low. Reply "resume" to continue.',
       );
     }).pipe(Effect.provide(fixture.layer));
   }),
@@ -1864,11 +1993,401 @@ it.effect(
         const recovered = yield* orchestrator.getThreadProjection(panelThreadId);
         assert.include(recovered.thread.panel, {
           status: "idle",
-          idleReason: "interrupted",
-          cursor: "p1",
+          idleReason: "paused",
+          pausedBy: "restart",
           current: null,
         });
         assert.lengthOf(recovered.runs, 1);
       }).pipe(Effect.provide(fixture.layer));
     }),
 );
+
+const pausePanelCommand = (id: string, now = false) =>
+  dispatchClient({
+    type: "panel.pause",
+    commandId: CommandId.make(id),
+    threadId: panelThreadId,
+    ...(now ? { now } : {}),
+  });
+
+const resumePanelCommand = (id: string) =>
+  dispatchClient({ type: "panel.resume", commandId: CommandId.make(id), threadId: panelThreadId });
+
+const panelNotices = (projection: OrchestrationV2ThreadProjection) =>
+  projection.messages
+    .filter((message) => message.panelParticipantId === "panel")
+    .map((message) => message.text);
+
+it.effect("falls back to a full prompt in a new conversation when a resume fails, once", () =>
+  Effect.gen(function* () {
+    const fixture = yield* panelFixture;
+    yield* Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      yield* createParent(fixture.cwd);
+      yield* dispatchClient({ ...createPanel, rounds: 2 });
+      yield* settleCurrent();
+      yield* settleCurrent();
+      yield* Ref.set(fixture.failingResumes, 1);
+      yield* settleCurrent();
+      yield* settleCurrent();
+      const ordered = () =>
+        orchestrator
+          .getThreadProjection(panelThreadId)
+          .pipe(
+            Effect.map(({ runs }) => runs.toSorted((left, right) => left.ordinal - right.ordinal)),
+          );
+      yield* finishRun(panelThreadId, (yield* ordered())[4]!.id);
+      const [, , fallback, , conclusion] = yield* ordered();
+      assert.deepInclude(fallback?.panelTurn, {
+        participantId: "p1",
+        round: 2,
+        context: "full",
+        contextReset: "resume_failed",
+      });
+      assert.deepInclude(conclusion?.panelTurn, { participantId: "p1", context: "delta" });
+      assert.isUndefined(conclusion?.panelTurn?.contextReset);
+      const seen = yield* Ref.get(fixture.seenTurns);
+      const fallbackText = seen.find((turn) => turn.runId === fallback?.id)?.message.text;
+      assert.include(
+        fallbackText,
+        "Your earlier conversation for this panel could not be continued, so this message restates everything.",
+      );
+      assert.include(
+        fallbackText,
+        '<message from="@panel-model">Keep one queue for the application.',
+      );
+      assert.isTrue(
+        seen.find((turn) => turn.runId === conclusion?.id)?.message.text.startsWith("New since"),
+      );
+    }).pipe(Effect.provide(fixture.layer));
+  }),
+);
+
+it.effect("sends the whole discussion every turn to a provider that keeps no conversation", () =>
+  Effect.gen(function* () {
+    const fixture = yield* panelFixture;
+    yield* Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      yield* createParent(fixture.cwd);
+      yield* dispatchClient({
+        ...createPanel,
+        participants: [
+          panelist(selection(claude, "low")),
+          panelist({ instanceId: claude, model: alternateModel }),
+        ],
+      });
+      yield* settleCurrent();
+      yield* settleCurrent();
+      yield* settleCurrent();
+      const { runs } = yield* orchestrator.getThreadProjection(panelThreadId);
+      assert.equal(new Set(runs.map((run) => run.providerThreadId)).size, 3);
+      assert.deepEqual(
+        runs.map((run) => run.panelTurn?.context),
+        ["full", "full", "full"],
+      );
+      const conclusion = (yield* Ref.get(fixture.seenTurns)).find(
+        (turn) => turn.runId === runs[2]?.id,
+      )?.message.text;
+      assert.isTrue(conclusion?.startsWith("You are Panel Model (@panel-model)"));
+      assert.notInclude(conclusion, "How this conversation works:");
+    }).pipe(Effect.provide(fixture.layer));
+  }),
+);
+
+it.effect("pauses after a reply, pauses now by putting the speaker back, and resumes", () =>
+  Effect.gen(function* () {
+    const fixture = yield* panelFixture;
+    yield* Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const panels = yield* PanelChat.PanelChatService;
+      const read = () =>
+        orchestrator.getThreadRecords(panelThreadId, []).pipe(Effect.map(({ thread }) => thread));
+      yield* createParent(fixture.cwd);
+      yield* dispatchClient({ ...createPanel, rounds: 2 });
+
+      yield* pausePanelCommand("command:pause");
+      assert.include((yield* read()).panel, { status: "running", pauseRequested: true });
+      yield* resumePanelCommand("command:cancel-pause");
+      assert.isUndefined((yield* read()).panel?.pauseRequested);
+      yield* pausePanelCommand("command:pause-again");
+      yield* settleCurrent();
+      const paused = yield* read();
+      assert.include(paused.panel, {
+        status: "idle",
+        idleReason: "paused",
+        pausedBy: "person",
+        current: null,
+      });
+      assert.deepEqual(paused.panel?.queue[0], { participantId: "p2", kind: "reply", round: 1 });
+      const refusedContinue = yield* continuePanel("command:continue-paused").pipe(Effect.flip);
+      assert.equal(
+        userFacingDispatchErrorMessage(refusedContinue),
+        "This panel chat is paused. Resume it.",
+      );
+      const agentResume = yield* panels
+        .resume({
+          type: "panel.resume",
+          commandId: CommandId.make("command:agent-resume"),
+          threadId: panelThreadId,
+          createdBy: "agent",
+        })
+        .pipe(Effect.flip);
+      assert.equal(
+        userFacingDispatchErrorMessage(agentResume),
+        "A person paused this panel chat. Only a person can resume it.",
+      );
+      yield* resumePanelCommand("command:resume");
+      const resumed = yield* read();
+      assert.equal(resumed.panel?.current?.participantId, "p2");
+
+      // Pause now stops the speaker; it goes first again on resume.
+      yield* Ref.set(fixture.reply, { wait: true });
+      yield* (yield* EffectWorker.OrchestrationEffectWorkerV2).drain();
+      const cutRunId = resumed.panel!.current!.runId;
+      yield* pausePanelCommand("command:pause-now", true);
+      assert.include((yield* read()).panel?.current, { runId: cutRunId, pausing: true });
+      yield* finishRun(panelThreadId, cutRunId);
+      yield* settleCurrent(false);
+      const cut = yield* orchestrator.getThreadProjection(panelThreadId);
+      assert.include(cut.thread.panel, { idleReason: "paused", pausedBy: "person" });
+      assert.deepEqual(cut.thread.panel?.queue[0], {
+        participantId: "p2",
+        kind: "reply",
+        round: 1,
+      });
+      assert.equal(cut.runs.find((run) => run.id === cutRunId)?.panelTurn?.outcome, "paused");
+      assert.includeMembers(panelNotices(cut), [
+        'Paused at round 1 of 2, next: Panel Model · High. Reply "resume" to continue.',
+        "Resumed.",
+        "Panel Model · High was paused mid-reply and will go again.",
+      ]);
+      yield* Ref.set(fixture.reply, { text: "Back again." });
+      yield* resumePanelCommand("command:resume-after-cut");
+      assert.equal((yield* read()).panel?.current?.participantId, "p2");
+
+      const notRunning = yield* resumePanelCommand("command:resume-running").pipe(Effect.flip);
+      assert.equal(
+        userFacingDispatchErrorMessage(notRunning),
+        "This panel chat is already running.",
+      );
+    }).pipe(Effect.provide(fixture.layer));
+  }),
+);
+
+it.effect("stops a paused panel and drops its queue", () =>
+  Effect.gen(function* () {
+    const fixture = yield* panelFixture;
+    yield* Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      yield* createParent(fixture.cwd);
+      yield* dispatchClient(createPanel);
+      yield* pausePanelCommand("command:pause");
+      yield* settleCurrent();
+      yield* orchestrator.dispatch({
+        type: "thread.stop",
+        commandId: CommandId.make("command:stop-paused"),
+        threadId: panelThreadId,
+      });
+      const stopped = yield* orchestrator.getThreadProjection(panelThreadId);
+      assert.include(stopped.thread.panel, {
+        status: "idle",
+        idleReason: "stopped",
+        current: null,
+      });
+      assert.deepEqual(stopped.thread.panel?.queue, []);
+      assert.isUndefined(stopped.thread.panel?.pausedBy);
+      assert.include(panelNotices(stopped), "Stopped.");
+      const refused = yield* pausePanelCommand("command:pause-stopped").pipe(Effect.flip);
+      assert.equal(userFacingDispatchErrorMessage(refused), "This panel chat is not running.");
+      const nothing = yield* resumePanelCommand("command:resume-stopped").pipe(Effect.flip);
+      assert.equal(
+        userFacingDispatchErrorMessage(nothing),
+        "Nothing to resume. Continue starts new rounds.",
+      );
+    }).pipe(Effect.provide(fixture.layer));
+  }),
+);
+
+it.effect("replaces the topic in place and refuses after ten replacements", () =>
+  Effect.gen(function* () {
+    const fixture = yield* panelFixture;
+    yield* Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const sink = yield* EventSink.EventSinkV2;
+      yield* createParent(fixture.cwd);
+      yield* dispatchClient({ ...createPanel, rounds: 2 });
+      yield* settleCurrent();
+      const replace = (id: string, text: string) =>
+        dispatchClient({
+          type: "panel.topic.update",
+          commandId: CommandId.make(id),
+          threadId: panelThreadId,
+          messageId: MessageId.make(id),
+          text,
+        });
+      yield* replace("message:topic-2", "Use the 2025 season only.");
+      const replaced = yield* orchestrator.getThreadProjection(panelThreadId);
+      assert.deepEqual(replaced.thread.panel?.topicMessageIds, [
+        createPanel.topicMessageId,
+        MessageId.make("message:topic-2"),
+      ]);
+      assert.equal(replaced.thread.title, "How should we simplify the queue?");
+      assert.equal(replaced.thread.panel?.run?.totalRounds, 2);
+      assert.include(panelNotices(replaced), "Topic replaced:");
+      yield* settleCurrent();
+      yield* settleCurrent();
+      const { runs } = yield* orchestrator.getThreadProjection(panelThreadId);
+      const p1Second = (yield* Ref.get(fixture.seenTurns)).find(
+        (turn) => turn.runId === runs[2]?.id,
+      )?.message.text;
+      assert.include(
+        p1Second,
+        '[The user replaced the topic. The new topic is below and replaces the earlier one.]\n<message from="user">Use the 2025 season only.</message>',
+      );
+      const thread = (yield* orchestrator.getThreadRecords(panelThreadId, [])).thread;
+      yield* sink.writeWithEffects({
+        events: [
+          {
+            id: EventId.make("event:panel-long-chain"),
+            type: "panel.updated",
+            threadId: panelThreadId,
+            providerInstanceId: thread.providerInstanceId,
+            occurredAt: yield* DateTime.now,
+            payload: {
+              ...thread,
+              panel: {
+                ...thread.panel!,
+                topicMessageIds: Array.from({ length: 11 }, (_, index) =>
+                  MessageId.make(`message:old-topic-${index}`),
+                ),
+              },
+            },
+          },
+        ],
+        effects: [],
+      });
+      const refused = yield* replace("message:topic-12", "Again.").pipe(Effect.flip);
+      assert.equal(
+        userFacingDispatchErrorMessage(refused),
+        "This panel's topic has been replaced 10 times. Start a new panel.",
+      );
+    }).pipe(Effect.provide(fixture.layer));
+  }),
+);
+
+it.effect(
+  "refuses a second panel on the same topic with the same models until the first is archived",
+  () =>
+    Effect.gen(function* () {
+      const fixture = yield* panelFixture;
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        yield* createParent(fixture.cwd);
+        yield* dispatchClient(createPanel);
+        const second = {
+          ...createPanel,
+          commandId: CommandId.make("command:second-panel"),
+          threadId: ThreadId.make("thread:second-panel"),
+          topicMessageId: MessageId.make("message:second-topic"),
+          topic: "How should we   simplify the queue?",
+        };
+        const refused = yield* dispatchClient(second).pipe(Effect.flip);
+        assert.equal(
+          userFacingDispatchErrorMessage(refused),
+          'This thread already has a panel chat on this topic with these models: "How should we simplify the queue?". Post to it, replace its topic, or continue it.',
+        );
+        yield* dispatchClient({
+          ...second,
+          commandId: CommandId.make("command:other-models"),
+          participants: [panelist(selection(codex, "low")), panelist(selection(claude, "low"))],
+        });
+        yield* orchestrator.dispatch({
+          type: "thread.archive",
+          commandId: CommandId.make("command:archive-first"),
+          threadId: panelThreadId,
+        });
+        yield* dispatchClient({
+          ...second,
+          commandId: CommandId.make("command:after-archive"),
+          threadId: ThreadId.make("thread:after-archive"),
+          topicMessageId: MessageId.make("message:after-archive"),
+        });
+        assert.equal(
+          (yield* orchestrator.getThreadShell(ThreadId.make("thread:after-archive")))?.panel
+            ?.status,
+          "running",
+        );
+      }).pipe(Effect.provide(fixture.layer));
+    }),
+);
+
+it.effect("continues a panel recorded before v2 with full prompts", () =>
+  Effect.gen(function* () {
+    const fixture = yield* panelFixture;
+    yield* Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const sink = yield* EventSink.EventSinkV2;
+      yield* createParent(fixture.cwd);
+      yield* dispatchClient(createPanel);
+      yield* settleCurrent();
+      yield* settleCurrent();
+      yield* settleCurrent();
+      const thread = (yield* orchestrator.getThreadRecords(panelThreadId, [])).thread;
+      const {
+        seats: _seats,
+        topicMessageIds: _chain,
+        agentTurns: _turns,
+        topicKey: _topic,
+        rosterKey: _roster,
+        ...legacy
+      } = thread.panel!;
+      yield* sink.writeWithEffects({
+        events: [
+          {
+            id: EventId.make("event:panel-legacy"),
+            type: "panel.updated",
+            threadId: panelThreadId,
+            providerInstanceId: thread.providerInstanceId,
+            occurredAt: yield* DateTime.now,
+            payload: {
+              ...thread,
+              panel: {
+                ...legacy,
+                idleReason: "interrupted",
+                agentRunsInARow: 2,
+                run: { ...legacy.run!, mode: "addressed" },
+              },
+            },
+          },
+        ],
+        effects: [],
+      });
+      yield* continuePanel("command:continue-legacy");
+      const continued = yield* orchestrator.getThreadProjection(panelThreadId);
+      assert.equal(continued.thread.panel?.agentRunsInARow, 2);
+      const latest = continued.runs.at(-1)!;
+      assert.include(latest.panelTurn, { participantId: "p1" });
+      yield* finishRun(panelThreadId, latest.id);
+      const text = (yield* Ref.get(fixture.seenTurns)).find((turn) => turn.runId === latest.id)
+        ?.message.text;
+      assert.isTrue(text?.startsWith("You are Panel Model · Low (@panel-model)"));
+      yield* replaceTopicOnLegacy();
+    }).pipe(Effect.provide(fixture.layer));
+  }),
+);
+
+const replaceTopicOnLegacy = Effect.fn("PanelTest.replaceTopicOnLegacy")(function* () {
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  yield* dispatchClient({
+    type: "panel.topic.update",
+    commandId: CommandId.make("command:legacy-topic"),
+    threadId: panelThreadId,
+    messageId: MessageId.make("message:legacy-topic"),
+    text: "A narrower question.",
+  });
+  const { thread } = yield* orchestrator.getThreadRecords(panelThreadId, []);
+  assert.deepEqual(thread.panel?.topicMessageIds, [
+    createPanel.topicMessageId,
+    MessageId.make("message:legacy-topic"),
+  ]);
+});

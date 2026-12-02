@@ -439,7 +439,12 @@ export const CodexProviderCapabilitiesV2 = {
   },
   runtimePolicy: {
     enforcement: "native",
-    panelChat: { readOnly: "enforced", panelistToolsRemoved: true },
+    panelChat: {
+      readOnly: "enforced",
+      panelistToolsRemoved: true,
+      keepsConversation: true,
+      runAccess: true,
+    },
   },
 } satisfies OrchestrationV2ProviderCapabilities;
 
@@ -1699,6 +1704,9 @@ export const CODEX_PANELIST_TOOL_OVERRIDES = {
 /** A panel's code agent may search the web; Codex runs the search outside the read-only sandbox. */
 export const CODEX_PANEL_CODE_AGENT_TOOL_OVERRIDES = { web_search: "live" } as const;
 
+/** Names a run-mode code agent's scratch folder for the commands it runs. */
+const CODEX_PANEL_SCRATCH_ENV = "T3_PANEL_SCRATCH";
+
 // request_secret can wait an hour; keep Codex's MCP timeout above that.
 const CODEX_T3_MCP_TOOL_TIMEOUT_SEC = 65 * 60;
 const CODEX_T3_MCP_SERVER = "t3-code";
@@ -1748,7 +1756,7 @@ function codexDisabledMcpServerOverrides(
   return Object.fromEntries(entries.map(([name]) => [`mcp_servers.${name}.enabled`, false]));
 }
 
-function codexThreadRuntimeParams(input: {
+export function codexThreadRuntimeParams(input: {
   readonly threadId: ThreadId | null;
   readonly mcpSession: McpProviderSession.McpProviderSessionConfig | undefined;
   readonly mcpServerOverrides: Readonly<Record<string, Schema.Json>>;
@@ -1800,6 +1808,12 @@ function codexThreadRuntimeParams(input: {
       ...(input.runtimePolicy?.panel?.role === "code_agent"
         ? CODEX_PANEL_CODE_AGENT_TOOL_OVERRIDES
         : {}),
+      ...(input.runtimePolicy?.panel?.scratchDir === undefined
+        ? {}
+        : {
+            [`shell_environment_policy.set.${CODEX_PANEL_SCRATCH_ENV}`]:
+              input.runtimePolicy.panel.scratchDir,
+          }),
     },
   };
 }
@@ -3234,6 +3248,40 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             }
           },
           Effect.timeout("10 seconds"),
+        );
+
+        /** A panel's run-mode code agent leaves nothing running once it has answered. */
+        const terminateBackgroundTerminals = Effect.fn(
+          "CodexAdapterV2.terminateBackgroundTerminals",
+        )(
+          function* (nativeThreadId: string) {
+            const processIds: string[] = [];
+            let cursor: string | null = null;
+            while (true) {
+              const response: unknown = yield* client.raw.request(
+                "thread/backgroundTerminals/list",
+                {
+                  threadId: nativeThreadId,
+                  ...(cursor === null ? {} : { cursor }),
+                },
+              );
+              const page: CodexBackgroundTerminalsListPage =
+                yield* decodeCodexBackgroundTerminalsListResponse(response);
+              for (const terminal of page.data) processIds.push(terminal.processId);
+              if (page.nextCursor === null) break;
+              cursor = page.nextCursor;
+            }
+            yield* Effect.forEach(
+              processIds,
+              (processId) => terminateBackgroundTerminal(nativeThreadId, processId),
+              { discard: true },
+            );
+          },
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Ending a panel code agent's background terminals failed.", {
+              cause,
+            }),
+          ),
         );
 
         /**
@@ -7644,6 +7692,14 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                     Effect.forkIn(scope, { startImmediately: true }),
                   );
                 }
+              }
+              if (
+                nativeThreadId != null &&
+                input.context.input.runtimePolicy.panel?.access === "run"
+              ) {
+                yield* terminateBackgroundTerminals(nativeThreadId).pipe(
+                  Effect.forkIn(scope, { startImmediately: true }),
+                );
               }
               yield* Ref.update(activeTurns, (current) => {
                 const updated = new Map(current);

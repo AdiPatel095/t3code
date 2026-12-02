@@ -660,6 +660,44 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
     },
   );
 
+  it("keeps a resumed panelist tool-less and a panel code agent read-only under any sandbox", () => {
+    const panelPolicy = (role: "panelist" | "code_agent", sandboxPolicy: Record<string, unknown>) =>
+      ClaudeAdapterV2.claudeRuntimeQueryPolicyForRuntimePolicy(
+        ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+          runtimeMode: "approval-required",
+          interactionMode: "default",
+          cwd: "/workspace",
+          approvalPolicy: "never",
+          sandboxPolicy,
+          panel: { role },
+        }),
+      );
+    const readOnly = { type: "readOnly", access: { type: "fullAccess" }, networkAccess: false };
+    const panelist = panelPolicy("panelist", readOnly);
+    const resumed = ClaudeAdapterV2.makeClaudeQueryOptions({
+      ...panelist,
+      ...ClaudeAdapterV2.claudeMcpQueryOverrides({ mcpSession: undefined, readOnlySandbox: true }),
+      modelSelection: CLAUDE_MODEL_SELECTION,
+      nativeThreadId: "native-panelist",
+      resume: true,
+      cwd: "/workspace",
+    });
+    assert.equal(resumed.resume, "native-panelist");
+    assert.deepEqual(resumed.tools, []);
+
+    // Claude reports no run access; a workspace-write policy still gets only reading tools.
+    const writable = panelPolicy("code_agent", {
+      type: "workspaceWrite",
+      writableRoots: ["/scratch"],
+      networkAccess: true,
+    });
+    assert.deepEqual(writable.tools, ["Read", "Glob", "Grep", "WebSearch", "WebFetch"]);
+    assert.isFalse(ClaudeAdapterV2.ClaudeProviderCapabilitiesV2.runtimePolicy.panelChat?.runAccess);
+    assert.isTrue(
+      ClaudeAdapterV2.ClaudeProviderCapabilitiesV2.runtimePolicy.panelChat?.keepsConversation,
+    );
+  });
+
   it("does not auto-allow reads for canonical restricted read-only never policy", () => {
     const queryPolicy = ClaudeAdapterV2.claudeRuntimeQueryPolicyForRuntimePolicy(
       ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({

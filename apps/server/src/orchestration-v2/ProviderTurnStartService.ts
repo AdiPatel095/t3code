@@ -84,8 +84,8 @@ import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter"
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
-import { buildPanelPrompt } from "./panel/PanelPromptBuilder.ts";
-import { panelTranscript } from "./panel/PanelTranscript.ts";
+import { buildPanelPrompt, panelPositionsLine } from "./panel/PanelPromptBuilder.ts";
+import { panelAskedPost, panelTopicChain, panelTranscript } from "./panel/PanelTranscript.ts";
 import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import {
@@ -623,7 +623,12 @@ export const layer: Layer.Layer<
     );
 
     const panelUnavailableReason = Effect.fn("ProviderTurnStartService.panelUnavailableReason")(
-      function* (run: OrchestrationV2Run, turn: OrchestrationV2PanelTurn, cwd: string | undefined) {
+      function* (
+        run: OrchestrationV2Run,
+        turn: OrchestrationV2PanelTurn,
+        cwd: string | undefined,
+        participant: OrchestrationV2PanelParticipant | undefined,
+      ) {
         const instanceId = run.modelSelection.instanceId;
         const getMetadata = providerAdapters.getMetadata;
         if (getMetadata === undefined) return "Provider instance is unavailable.";
@@ -633,6 +638,9 @@ export const layer: Layer.Layer<
         const cap = metadata.capabilities.runtimePolicy.panelChat;
         if (cap === undefined || (turn.kind === "lookup" && cap.readOnly !== "enforced")) {
           return "Provider instance no longer supports this panel role.";
+        }
+        if (turn.kind === "lookup" && participant?.access === "run" && cap.runAccess !== true) {
+          return "Provider instance can no longer run commands in a panel.";
         }
         const provider = withWorkspaceModels(yield* providers.getProviders, cwd).find(
           (candidate) => candidate.instanceId === instanceId,
@@ -656,17 +664,26 @@ export const layer: Layer.Layer<
       readonly turn: OrchestrationV2PanelTurn;
       readonly participant: OrchestrationV2PanelParticipant;
       readonly marker: OrchestrationV2ConversationMessage;
+      /** `delta` continues the participant's kept conversation; `full` opens one. */
+      readonly context: "delta" | "full";
+      readonly keepsConversation: boolean;
+      readonly fallback: boolean;
+      readonly runAccess?: { readonly projectPath: string; readonly scratchDir: string };
     }) {
       const { run, runs, panel, turn, participant, marker } = input;
-      const { messages, turnItems } = yield* projectionStore.getThreadRecords(
+      const seat = panel.seats?.find((candidate) => candidate.participantId === participant.id);
+      const through = input.context === "delta" ? seat?.throughRunOrdinal : undefined;
+      const throughRun = runs.find((source) => source.ordinal === through);
+      const { messages, turnItems: records } = yield* projectionStore.getThreadRecords(
         run.threadId,
         ["messages", "turnItems"],
         {
           messageRoles: ["user", "assistant"],
-          turnItemRunIds: [null],
+          turnItemRunIds: throughRun === undefined ? [null] : [null, throughRun.id],
           turnItemTypes: ["user_message"],
         },
       );
+      const turnItems = records.filter((item) => item.runId === null);
       const topic = turnItems[0];
       if (topic?.type !== "user_message") {
         return yield* new ProviderTurnStartError({
@@ -676,9 +693,12 @@ export const layer: Layer.Layer<
       }
       const byId = new Map(messages.map((message) => [message.id, message]));
       const markerTime = marker.createdAt.epochMilliseconds;
+      // Server notices are runless too; their participant id keeps them out of every prompt.
       const posts = turnItems.flatMap((item) => {
         const message = item.type === "user_message" ? byId.get(item.messageId) : undefined;
-        return message !== undefined && message.createdAt.epochMilliseconds <= markerTime
+        return message !== undefined &&
+          message.panelParticipantId === undefined &&
+          message.createdAt.epochMilliseconds <= markerTime
           ? [message]
           : [];
       });
@@ -714,21 +734,51 @@ export const layer: Layer.Layer<
           postsAtMarker.has(post.id),
       );
       const replies = messages.filter((message) => message.role === "assistant");
+      const markers = messages.filter(
+        (message) => message.role === "user" && message.runId !== null,
+      );
+      // Timeline order, not clock time, says which posts came after the participant's last turn:
+      // a post sorts after the marker of the turn that was running when it was made.
+      const throughMarker = records.find((item) => item.runId === throughRun?.id)?.ordinal;
+      const postOrdinals = new Map(
+        turnItems.map((item) => [
+          item.type === "user_message" ? item.messageId : null,
+          item.ordinal,
+        ]),
+      );
+      const newPosts =
+        throughMarker === undefined
+          ? earlierPosts
+          : earlierPosts.filter((post) => (postOrdinals.get(post.id) ?? 0) > throughMarker);
       const transcript = panelTranscript({
         panel,
         topicMessageId: topic.messageId,
-        messages: [...earlierPosts, ...replies, marker],
+        messages: [...newPosts, ...replies, ...markers],
         runs,
         beforeRunId: run.id,
+        ...(through === undefined
+          ? {}
+          : { since: { participantId: participant.id, runOrdinal: through } }),
       });
+      const lastOwnRun = runs.findLast(
+        (source) =>
+          source.ordinal < run.ordinal && source.panelTurn?.participantId === participant.id,
+      );
 
       let requests: ReadonlyArray<{ readonly from: string; readonly text: string }> = [];
       if (turn.kind === "lookup") {
-        if (turn.askedBy === "user") {
-          const post = earlierPosts.at(-1);
-          if (post !== undefined && post.id !== topic.messageId) {
-            requests = [{ from: "user", text: post.text }];
-          }
+        if (turn.askedBy === "user" || turn.askedBy === "agent") {
+          const post = panelAskedPost({
+            panel,
+            participantId: participant.id,
+            run,
+            runs,
+            posts: earlierPosts.filter(
+              (post) => !panelTopicChain(panel, topic.messageId).includes(post.id),
+            ),
+            markers,
+          });
+          if (post !== undefined) requests = [{ from: "user", text: post.text }];
         } else {
           const askingRun = runs.findLast(
             (source) =>
@@ -750,7 +800,19 @@ export const layer: Layer.Layer<
           }
         }
       }
-      return buildPanelPrompt({ panel, participant, turn, ...transcript, requests });
+      return buildPanelPrompt({
+        panel,
+        participant,
+        turn,
+        ...transcript,
+        context: through === undefined ? "full" : "delta",
+        keepsConversation: input.keepsConversation,
+        fallback: input.fallback,
+        repeat: through !== undefined && lastOwnRun !== undefined && lastOwnRun.ordinal > through,
+        requests,
+        ...(turn.kind === "conclusion" ? { positions: panelPositionsLine(panel) } : {}),
+        ...(input.runAccess === undefined ? {} : { run: input.runAccess }),
+      });
     });
 
     const start = Effect.fn("orchestrationV2.providerTurnStart.start")(function* (
@@ -898,12 +960,18 @@ export const layer: Layer.Layer<
           ? projection.messages.find((source) => source.id === resumeSource.userMessageId)
           : undefined;
       let providerMessage = unsentResumeMessage ?? message;
+      let panelSetup:
+        | {
+            readonly panel: OrchestrationV2PanelState;
+            readonly participant: OrchestrationV2PanelParticipant;
+          }
+        | undefined;
       if (panelTurn !== undefined) {
         const panel = projection.thread.panel;
         const participant = panel?.participants.find(
           (candidate) => candidate.id === panelTurn.participantId,
         );
-        const unavailable = yield* panelUnavailableReason(run, panelTurn, cwd);
+        const unavailable = yield* panelUnavailableReason(run, panelTurn, cwd, participant);
         if (unavailable !== undefined || panel === undefined || participant === undefined) {
           yield* settleRunBeforeStart({
             run,
@@ -927,6 +995,8 @@ export const layer: Layer.Layer<
           });
           return;
         }
+        panelSetup = { panel, participant };
+        // Checked against the size limit now; rebuilt once the kept conversation has loaded.
         const text = yield* panelPrompt({
           run,
           runs: projection.runs,
@@ -934,6 +1004,9 @@ export const layer: Layer.Layer<
           turn: panelTurn,
           participant,
           marker: message,
+          context: providerThread.nativeThreadRef === null ? "full" : "delta",
+          keepsConversation: false,
+          fallback: false,
         });
         providerMessage = { ...message, text };
       }
@@ -1187,6 +1260,7 @@ export const layer: Layer.Layer<
           thread: projection.thread,
           modelSelection: run.modelSelection,
           ...(panelTurn === undefined ? {} : { panelTurnKind: panelTurn.kind }),
+          ...(panelSetup === undefined ? {} : { panelParticipant: panelSetup.participant }),
         })
         .pipe(Effect.result);
       if (resolvedPolicy._tag === "Failure") {
@@ -1281,12 +1355,12 @@ export const layer: Layer.Layer<
           providerSessionId,
           modelSelection: run.modelSelection,
           runtimePolicy: resolvedRuntimePolicy,
-          ...(existingSessionProjection === undefined || panelTurn !== undefined
+          // A panel participant resumes only its own kept conversation.
+          ...(existingSessionProjection === undefined ||
+          (panelTurn !== undefined && providerThread.nativeThreadRef === null)
             ? {}
             : { resumeFromSession: existingSessionProjection }),
-          ...(providerThread.nativeThreadRef?.nativeId == null ||
-          brokenNativeThread ||
-          panelTurn !== undefined
+          ...(providerThread.nativeThreadRef?.nativeId == null || brokenNativeThread
             ? {}
             : { initialNativeThreadId: providerThread.nativeThreadRef.nativeId }),
           ...(providerThread.nativeMetadata?.itemIdentityVersion === undefined
@@ -1398,6 +1472,8 @@ export const layer: Layer.Layer<
       });
       let effectiveHandoffs = handoffs;
       let resumeFellBack = false;
+      let panelContext: "delta" | "full" = "full";
+      let panelContextReset = panelTurn?.contextReset;
       const messageText =
         panelTurn !== undefined
           ? providerMessage.text
@@ -1953,6 +2029,47 @@ export const layer: Layer.Layer<
           });
           return loaded;
         }
+        if (panelTurn !== undefined && providerThread.nativeThreadRef !== null) {
+          // A kept panel conversation resumes as it is; any failure opens a new one with everything.
+          const resumed = yield* Effect.result(
+            session.resumeThread({
+              providerThread,
+              threadId: projection.thread.id,
+              modelSelection: run.modelSelection,
+              runtimePolicy: resolvedRuntimePolicy,
+              importedNativeSession: false,
+            }),
+          );
+          if (resumed._tag === "Success") {
+            panelContext = "delta";
+            return resumed.success;
+          }
+          if (!(yield* isCurrentAttemptInStatus("starting"))) return undefined;
+          if (
+            resumed.failure._tag === "ProviderAdapterThreadInUseError" ||
+            outcomeUnknown(resumed.failure)
+          ) {
+            return yield* loadFromProvider(Effect.fail(resumed.failure));
+          }
+          yield* Effect.logWarning("Opening a panel participant's conversation again", {
+            driver: session.driver,
+            providerThreadId: providerThread.id,
+            runId,
+            errorTag: resumed.failure._tag,
+          });
+          panelContextReset = "resume_failed";
+          return yield* loadFromProvider(
+            session.ensureThread({
+              threadId: projection.thread.id,
+              title: projection.thread.title,
+              modelSelection: run.modelSelection,
+              runtimePolicy: resolvedRuntimePolicy,
+              providerSessionId,
+              existingProviderThread: { ...providerThread, nativeThreadRef: null },
+              forceNewNativeThread: true,
+            }),
+          );
+        }
         if (providerThread.nativeThreadRef === null || panelTurn !== undefined) {
           // Pass the stored provider row for adoption; adapter-minted duplicates make activeProviderThreadId flap.
           return yield* loadFromProvider(
@@ -2337,10 +2454,44 @@ export const layer: Layer.Layer<
         createdAt: providerThread.createdAt,
         updatedAt: now,
       };
+      const panelText =
+        panelSetup === undefined || panelTurn === undefined
+          ? undefined
+          : yield* panelPrompt({
+              run,
+              runs: projection.runs,
+              panel: panelSetup.panel,
+              turn: panelTurn,
+              participant: panelSetup.participant,
+              marker: message,
+              context: panelContext,
+              keepsConversation:
+                session.providerSession.capabilities.runtimePolicy.panelChat?.keepsConversation ===
+                true,
+              fallback: panelContextReset !== undefined,
+              ...(resolvedRuntimePolicy.panel?.access === "run" &&
+              resolvedRuntimePolicy.panel.scratchDir !== undefined
+                ? {
+                    runAccess: {
+                      projectPath: cwd ?? projection.thread.worktreePath ?? "",
+                      scratchDir: resolvedRuntimePolicy.panel.scratchDir,
+                    },
+                  }
+                : {}),
+            });
       const runningRun: OrchestrationV2Run = {
         ...run,
         status: "running",
         startedAt: run.startedAt ?? now,
+        ...(panelTurn === undefined
+          ? {}
+          : {
+              panelTurn: {
+                ...panelTurn,
+                context: panelContext,
+                ...(panelContextReset === undefined ? {} : { contextReset: panelContextReset }),
+              },
+            }),
       };
       const runningAttempt: OrchestrationV2RunAttempt = {
         ...attempt,
@@ -2691,7 +2842,7 @@ export const layer: Layer.Layer<
         loadUnsettledWork: runControls.loadUnsettledWork,
         message: {
           messageId: message.id,
-          text: userText,
+          text: panelText ?? userText,
           attachments: providerMessage.attachments,
           createdBy: message.createdBy,
           creationSource: message.creationSource,

@@ -13,7 +13,7 @@ import * as DateTime from "effect/DateTime";
 import { expect, it } from "vite-plus/test";
 
 import { buildPanelPrompt } from "./PanelPromptBuilder.ts";
-import { panelTranscript } from "./PanelTranscript.ts";
+import { panelAskedPost, panelTranscript } from "./PanelTranscript.ts";
 
 const threadId = ThreadId.make("panel-transcript");
 const instanceId = ProviderInstanceId.make("codex");
@@ -188,8 +188,8 @@ it("adds outcome notes and retains timed-out, stopped and interrupted partial re
   ).toEqual([
     { type: "note", text: "@sol passed" },
     { type: "note", text: "@sol could not reply" },
-    { type: "note", text: "@sol hit a usage limit" },
-    { type: "note", text: "@sol is unavailable" },
+    { type: "note", text: "@sol hit a usage limit and has left the discussion" },
+    { type: "note", text: "@sol is unavailable and has left the discussion" },
     { type: "message", from: "@sol", text: "@code look this up", cutOff: false },
     { type: "note", text: "@code was not called: 2 lookups already used this round" },
     { type: "message", from: "@opus-4-5", text: "A partial reply", cutOff: true },
@@ -199,4 +199,117 @@ it("adds outcome notes and retains timed-out, stopped and interrupted partial re
     { type: "message", from: "@sol", text: "Interrupted", cutOff: true },
     { type: "message", from: "@opus-4-5", text: "Interrupted during recovery", cutOff: true },
   ]);
+});
+
+it("gives a delta of what came after the seat's last completed turn, without its own turns", () => {
+  const replacement = MessageId.make("topic-2");
+  const withChain: OrchestrationV2PanelState = {
+    ...panel,
+    topicMessageIds: [topicMessageId, replacement],
+  };
+  const own = run(1, { outcome: "replied" });
+  const other = run(2, { participantId: "p2", outcome: "replied" });
+  const passed = run(3, { participantId: "p2", outcome: "passed" });
+  const ownFailed = run(4, { outcome: "failed" }, "failed");
+  const lookup = run(5, { participantId: "code", kind: "lookup", outcome: "replied" });
+  const current = run(6, {}, "running");
+  const marker = (source: OrchestrationV2Run, at: number) => ({
+    ...message(source.userMessageId, at, "**Sol** · round 1 of 2", source.id, "user"),
+    panelParticipantId: "p1",
+  });
+  const messages = [
+    message("topic", 0, "What should we build?"),
+    message("before-own", 5, "Seen in the opening prompt."),
+    marker(own, 10),
+    message("own-reply", 12, "My own reply.", own.id),
+    message("during-own", 13, "Posted while I was replying."),
+    message("other-reply", 22, "Opus disagrees.", other.id),
+    message(replacement, 25, "Build the smaller version."),
+    { ...message("notice", 26, "Topic replaced:"), panelParticipantId: "panel" },
+    message("own-partial", 42, "Partial.", ownFailed.id),
+    message("code-answer", 52, "queue.ts:42 holds it.", lookup.id),
+    marker(current, 60),
+  ];
+  const { topic, entries } = panelTranscript({
+    panel: withChain,
+    topicMessageId,
+    // The caller drops posts the participant already saw.
+    messages: messages.filter((message) => message.id !== MessageId.make("before-own")),
+    runs: [own, other, passed, ownFailed, lookup, current],
+    beforeRunId: current.id,
+    since: { participantId: "p1", runOrdinal: 1 },
+  });
+  expect(topic).toBe("Build the smaller version.");
+  expect(entries).toEqual([
+    { type: "message", from: "user", text: "Posted while I was replying.", cutOff: false },
+    { type: "message", from: "@opus-4-5", text: "Opus disagrees.", cutOff: false },
+    { type: "topic", text: "Build the smaller version." },
+    { type: "note", text: "@opus-4-5 passed" },
+    { type: "message", from: "@code", text: "queue.ts:42 holds it.", cutOff: false },
+  ]);
+});
+
+it("keeps a reply cut by pause now out of every prompt", () => {
+  const cut = run(1, { outcome: "paused" }, "interrupted");
+  const messages = [message("topic", 0, "Topic"), message("partial", 12, "Half a thought", cut.id)];
+  expect(
+    panelTranscript({ panel, topicMessageId, messages, runs: [cut], beforeRunId: null }).entries,
+  ).toEqual([]);
+});
+
+it("says a second miss in a row left the discussion", () => {
+  const runs = [
+    run(1, { participantId: "p2", outcome: "failed" }, "failed"),
+    run(2, { participantId: "p2", outcome: "timed_out" }, "interrupted"),
+  ];
+  expect(
+    panelTranscript({
+      panel,
+      topicMessageId,
+      messages: [message("topic", 0, "Topic")],
+      runs,
+      beforeRunId: null,
+    }).entries,
+  ).toEqual([
+    { type: "note", text: "@opus-4-5 could not reply" },
+    { type: "note", text: "@opus-4-5 could not reply twice and has left the discussion" },
+  ]);
+});
+
+it("matches each answer to the posts that named the participant, in order", () => {
+  const first = message("first", 5, "@code What about the tests?");
+  const second = message("second", 6, "@code Find the queue tests.");
+  const unrelated = message("unrelated", 7, "A note for everyone.");
+  const answered = run(1, {
+    participantId: "code",
+    kind: "lookup",
+    askedBy: "user",
+    outcome: "replied",
+  });
+  const current = run(2, { participantId: "code", kind: "lookup", askedBy: "user" }, "running");
+  const markers = [
+    { ...message(answered.userMessageId, 10, "", answered.id, "user"), panelParticipantId: "code" },
+    { ...message(current.userMessageId, 20, "", current.id, "user"), panelParticipantId: "code" },
+  ];
+  const posts = [first, second, unrelated];
+  expect(
+    panelAskedPost({
+      panel,
+      participantId: "code",
+      run: answered,
+      runs: [answered, current],
+      posts,
+      markers,
+    }),
+  ).toBe(first);
+  expect(
+    panelAskedPost({
+      panel,
+      participantId: "code",
+      run: current,
+      runs: [answered, current],
+      posts,
+      markers,
+    }),
+  ).toBe(second);
 });

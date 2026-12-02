@@ -12,14 +12,18 @@ import {
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
+import * as ServerConfig from "../config.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
+import { ensurePanelScratchDir } from "./panel/PanelScratch.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 
 export class RuntimePolicyResolveError extends Schema.TaggedError<RuntimePolicyResolveError>()(
@@ -84,23 +88,54 @@ export class RuntimePolicyV2 extends Context.Service<RuntimePolicyV2, RuntimePol
   "t3/orchestration-v2/RuntimePolicy/RuntimePolicyV2",
 ) {}
 
+/** A code agent lookup that asked to run commands; the adapter must still support it. */
+function wantsPanelRunAccess(input: Parameters<RuntimePolicyV2Shape["resolve"]>[0]): boolean {
+  return (
+    input.thread.panel !== undefined &&
+    input.panelTurnKind === "lookup" &&
+    input.panelParticipant?.role === "code_agent" &&
+    input.panelParticipant.access === "run"
+  );
+}
+
+/**
+ * Panel turns run read-only without approvals. A run-mode code agent instead works in its scratch
+ * folder, the only writable root, with network on so it can reach services on localhost.
+ */
 export function withPanelPolicy(
   policy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
   input: Parameters<RuntimePolicyV2Shape["resolve"]>[0],
+  runScratchDir?: string,
 ): ProviderAdapter.ProviderAdapterV2RuntimePolicy {
   if (input.thread.panel === undefined) return policy;
+  const role =
+    input.panelTurnKind === "reply" || input.panelTurnKind === "conclusion"
+      ? "panelist"
+      : "code_agent";
+  if (role === "code_agent" && runScratchDir !== undefined && wantsPanelRunAccess(input)) {
+    // Tracked folders would become writable roots of a workspace-write sandbox.
+    const { workspace: _workspace, ...rest } = policy;
+    return {
+      ...rest,
+      cwd: runScratchDir,
+      approvalPolicy: "never",
+      sandboxPolicy: {
+        type: "workspaceWrite",
+        writableRoots: [runScratchDir],
+        networkAccess: true,
+      },
+      runtimeMode: "approval-required",
+      interactionMode: "default",
+      panel: { role, access: "run", scratchDir: runScratchDir },
+    };
+  }
   return {
     ...policy,
     approvalPolicy: "never",
     sandboxPolicy: { type: "readOnly", access: { type: "fullAccess" }, networkAccess: false },
     runtimeMode: "approval-required",
     interactionMode: "default",
-    panel: {
-      role:
-        input.panelTurnKind === "reply" || input.panelTurnKind === "conclusion"
-          ? "panelist"
-          : "code_agent",
-    },
+    panel: { role },
   };
 }
 
@@ -152,6 +187,25 @@ export const layerEnforcingCeiling: Layer.Layer<
     });
   }),
 );
+
+/**
+ * The panel's scratch folder, created on first use. The server's own services are read when the
+ * turn starts, so the policy layer keeps its dependencies.
+ */
+const panelRunScratchDir = Effect.fn("RuntimePolicyV2.panelRunScratchDir")(function* (
+  threadId: ThreadId,
+) {
+  const config = yield* Effect.serviceOption(ServerConfig.ServerConfig);
+  const fileSystem = yield* Effect.serviceOption(FileSystem.FileSystem);
+  const path = yield* Effect.serviceOption(Path.Path);
+  if (Option.isNone(config) || Option.isNone(fileSystem) || Option.isNone(path)) {
+    return yield* Effect.fail("The server's state folder is unavailable.");
+  }
+  return yield* ensurePanelScratchDir(config.value.stateDir, threadId).pipe(
+    Effect.provideService(FileSystem.FileSystem, fileSystem.value),
+    Effect.provideService(Path.Path, path.value),
+  );
+});
 
 export const layerFromProjectStore: Layer.Layer<
   RuntimePolicyV2,
@@ -215,6 +269,26 @@ export const layerFromProjectStore: Layer.Layer<
               ),
             ),
           );
+        const runsCommands =
+          wantsPanelRunAccess(input) &&
+          instance !== undefined &&
+          (yield* Effect.suspend(() => instance.orchestrationAdapter.getCapabilities()).pipe(
+            Effect.map((capabilities) => capabilities.runtimePolicy.panelChat?.runAccess === true),
+            Effect.catchDefect(() => Effect.succeed(false)),
+            Effect.orElseSucceed(() => false),
+          ));
+        const runScratchDir = runsCommands
+          ? yield* panelRunScratchDir(input.thread.id).pipe(
+              Effect.mapError(
+                (cause) =>
+                  new RuntimePolicyResolveError({
+                    projectId: input.thread.projectId,
+                    providerInstanceId: input.modelSelection.instanceId,
+                    cause,
+                  }),
+              ),
+            )
+          : undefined;
         return withPanelPolicy(
           ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
             runtimeMode: providerRuntimeMode(input.thread.runtimeMode, supportedRuntimeModes),
@@ -224,6 +298,7 @@ export const layerFromProjectStore: Layer.Layer<
             ...(workspace === undefined || workspace.folders.length === 0 ? {} : { workspace }),
           }),
           input,
+          runScratchDir,
         );
       }),
     });

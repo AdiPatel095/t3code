@@ -1,4 +1,8 @@
-import type { ProviderOptionDescriptor } from "@t3tools/contracts";
+import {
+  ProviderInstanceId,
+  type ModelSelection,
+  type ProviderOptionDescriptor,
+} from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -201,12 +205,15 @@ describe("panelPlainControl", () => {
 });
 
 describe("panel keys", () => {
-  const sol = { instanceId: "codexProxy", model: "gpt-6.2-sol" } as const;
-  const fable = {
-    instanceId: "claudeProxy",
+  const sol: ModelSelection = {
+    instanceId: ProviderInstanceId.make("codexProxy"),
+    model: "gpt-6.2-sol",
+  };
+  const fable: ModelSelection = {
+    instanceId: ProviderInstanceId.make("claudeProxy"),
     model: "claude-fable-5-2",
     options: [{ id: "effort", value: "max" }],
-  } as const;
+  };
 
   it("normalizes whitespace in the topic key", () => {
     expect(panelTopicKey("  Rift   hub\nsizing ")).toBe(panelTopicKey("Rift hub sizing"));

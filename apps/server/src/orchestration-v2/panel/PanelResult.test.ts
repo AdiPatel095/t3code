@@ -12,12 +12,22 @@ import {
 import * as DateTime from "effect/DateTime";
 import { expect, it } from "vite-plus/test";
 
-import { PANEL_WAIT_RESULT_MAX_CHARS, panelWaitState, panelWaitSummary } from "./PanelResult.ts";
+import {
+  PANEL_WAIT_RESULT_MAX_CHARS,
+  panelBenched,
+  panelPausedBy,
+  panelWaitState,
+  panelWaitSummary,
+} from "./PanelResult.ts";
 
 const threadId = ThreadId.make("panel-result");
 const instanceId = ProviderInstanceId.make("codex");
 const modelSelection = { instanceId, model: "gpt-6" };
-const participant = { driver: ProviderDriverKind.make("codex"), modelSelection, toolsRemoved: true };
+const participant = {
+  driver: ProviderDriverKind.make("codex"),
+  modelSelection,
+  toolsRemoved: true,
+};
 const panel: OrchestrationV2PanelState = {
   participants: [
     { ...participant, id: "p1", role: "panelist", name: "Sol", handle: "sol" },
@@ -35,10 +45,7 @@ const panel: OrchestrationV2PanelState = {
   turnCount: 0,
 };
 
-function run(
-  ordinal: number,
-  turn: Partial<OrchestrationV2PanelTurn> = {},
-): OrchestrationV2Run {
+function run(ordinal: number, turn: Partial<OrchestrationV2PanelTurn> = {}): OrchestrationV2Run {
   const requestedAt = DateTime.makeUnsafe(ordinal * 10);
   return {
     id: RunId.make(`run-${ordinal}`),
@@ -109,26 +116,29 @@ it("reports running while a turn is in flight and interrupted for an unset idle 
   expect(panelWaitState(panel)).toBe("interrupted");
 });
 
-it.each(["concluded", "agreed"] as const)("returns the newest replied conclusion for %s", (state) => {
-  const old = run(1, { kind: "conclusion" });
-  const newest = run(2, { kind: "conclusion" });
-  const failed = run(3, { kind: "conclusion", outcome: "failed" });
-  const reply = run(4);
-  expect(
-    panelWaitSummary({
-      panel: { ...panel, idleReason: state },
-      runs: [failed, newest, reply, old],
-      messages: [
-        message("old", 11, "An earlier conclusion.", old.id),
-        message("first", 21, "First part.", newest.id),
-        message("marker", 22, "User marker", newest.id, "user"),
-        message("second", 23, "Second part.", newest.id),
-        message("failed", 31, "Incomplete text.", failed.id),
-        message("reply", 41, "A later reply.", reply.id),
-      ],
-    }),
-  ).toEqual({ state, result: "First part.\n\nSecond part." });
-});
+it.each(["concluded", "agreed"] as const)(
+  "returns the newest replied conclusion for %s",
+  (state) => {
+    const old = run(1, { kind: "conclusion" });
+    const newest = run(2, { kind: "conclusion" });
+    const failed = run(3, { kind: "conclusion", outcome: "failed" });
+    const reply = run(4);
+    expect(
+      panelWaitSummary({
+        panel: { ...panel, idleReason: state },
+        runs: [failed, newest, reply, old],
+        messages: [
+          message("old", 11, "An earlier conclusion.", old.id),
+          message("first", 21, "First part.", newest.id),
+          message("marker", 22, "User marker", newest.id, "user"),
+          message("second", 23, "Second part.", newest.id),
+          message("failed", 31, "Incomplete text.", failed.id),
+          message("reply", 41, "A later reply.", reply.id),
+        ],
+      }),
+    ).toEqual({ state, result: "First part.\n\nSecond part." });
+  },
+);
 
 it("returns replied turns from the latest addressed post in ordinal order", () => {
   const earlier = run(1);
@@ -174,7 +184,7 @@ it.each([
   ["x".repeat(PANEL_WAIT_RESULT_MAX_CHARS), ""],
   ["x".repeat(PANEL_WAIT_RESULT_MAX_CHARS), " extra"],
   ["x".repeat(PANEL_WAIT_RESULT_MAX_CHARS - 1), "🙂"],
-])("caps the result at 4,000 UTF-16 units without breaking a surrogate pair", (prefix, suffix) => {
+])("caps the result at 12,000 UTF-16 units without breaking a surrogate pair", (prefix, suffix) => {
   const conclusion = run(1, { kind: "conclusion" });
   expect(
     panelWaitSummary({
@@ -187,4 +197,112 @@ it.each([
     result: prefix,
     ...(suffix === "" ? {} : { resultTruncated: true }),
   });
+});
+
+const pausedPanel: OrchestrationV2PanelState = {
+  ...panel,
+  idleReason: "paused",
+  pausedBy: "person",
+  participants: [
+    ...panel.participants,
+    { ...participant, id: "p2", role: "panelist", name: "Gemini 4 Neon", handle: "gemini-4-neon" },
+  ],
+  seats: [
+    { participantId: "p1", throughRunOrdinal: 1 },
+    { participantId: "p2", benched: { reason: "limited", detail: "Quota resets 12-03." } },
+  ],
+};
+
+it("reports paused, who paused it and who sits out", () => {
+  expect(panelWaitState(pausedPanel)).toBe("paused");
+  expect(panelPausedBy(pausedPanel)).toBe("person");
+  expect(panelPausedBy({ ...pausedPanel, status: "running", idleReason: null })).toBeUndefined();
+  expect(panelBenched(pausedPanel)).toEqual(["@gemini-4-neon: usage limit"]);
+  expect(
+    panelBenched({
+      ...pausedPanel,
+      seats: [
+        { participantId: "p1", benched: { reason: "failed" } },
+        { participantId: "p2", benched: { reason: "timed_out" } },
+      ],
+    }),
+  ).toEqual(["@sol: could not reply twice", "@gemini-4-neon: timed out twice"]);
+});
+
+it("returns the replies to the newest post while paused", () => {
+  const before = run(1);
+  const answer = run(2, { kind: "lookup", participantId: "code", askedBy: "user" });
+  expect(
+    panelWaitSummary({
+      panel: pausedPanel,
+      runs: [before, answer],
+      messages: [
+        message("before", 15, "A reply before the question.", before.id),
+        message("post", 18, "@code how many seeds failed?"),
+        {
+          ...message("notice", 19, "Paused — round 1 of 2, next: Sol."),
+          panelParticipantId: "panel",
+        },
+        message("answer", 25, "Three of twenty seeds.", answer.id),
+      ],
+    }),
+  ).toEqual({
+    state: "paused",
+    pausedBy: "person",
+    benched: ["@gemini-4-neon: usage limit"],
+    result: "[Code agent (@code)] Three of twenty seeds.",
+  });
+  expect(panelWaitSummary({ panel: pausedPanel, runs: [], messages: [] })).toEqual({
+    state: "paused",
+    pausedBy: "person",
+    benched: ["@gemini-4-neon: usage limit"],
+  });
+});
+
+it("lists each active panelist's final-round position with the conclusion", () => {
+  const conclusion = run(3, { kind: "conclusion" });
+  const withCodex = {
+    ...pausedPanel,
+    idleReason: "concluded" as const,
+    pausedBy: undefined,
+    participants: [
+      ...pausedPanel.participants,
+      { ...participant, id: "p3", role: "panelist" as const, name: "Astra", handle: "astra" },
+    ],
+    run: {
+      mode: "open" as const,
+      totalRounds: 2,
+      round: 2,
+      roundReplied: true,
+      roundAllPassed: false,
+      agreed: false,
+      roundsCompleted: 2,
+      stances: [{ participantId: "p1", stance: "disagree" as const }],
+    },
+  };
+  expect(
+    panelWaitSummary({
+      panel: withCodex,
+      runs: [conclusion],
+      messages: [message("conclusion", 35, "Conclusion: ship it.", conclusion.id)],
+    }),
+  ).toEqual({
+    state: "concluded",
+    benched: ["@gemini-4-neon: usage limit"],
+    positions: ["@sol: disagree", "@astra: no position"],
+    result: "Conclusion: ship it.",
+  });
+});
+
+it("returns a 1,000-word conclusion whole", () => {
+  const conclusion = run(1, { kind: "conclusion" });
+  const text = Array.from({ length: 1_000 }, (_, index) => `word${index % 97}`).join(" ");
+  expect(text.length).toBeGreaterThan(4_000);
+  expect(
+    panelWaitSummary({
+      panel: { ...panel, idleReason: "concluded" },
+      runs: [conclusion],
+      messages: [message("conclusion", 15, text, conclusion.id)],
+    }),
+  ).toEqual({ state: "concluded", result: text });
 });

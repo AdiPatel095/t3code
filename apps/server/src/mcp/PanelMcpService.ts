@@ -18,7 +18,11 @@ import * as Layer from "effect/Layer";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import type * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
-import { panelWaitState } from "../orchestration-v2/panel/PanelResult.ts";
+import {
+  panelBenched,
+  panelPausedBy,
+  panelWaitState,
+} from "../orchestration-v2/panel/PanelResult.ts";
 import * as PanelChatService from "../orchestration-v2/panel/PanelChatService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { assertSameLink } from "./linkOrigin.ts";
@@ -32,7 +36,16 @@ import {
 import { dispatchFailure, threadNotFound, unavailable } from "./threadAccess.ts";
 
 const PARENT_UNAVAILABLE = "Panel chats start after the first message.";
-const PANEL_COMMANDS = new Set(["panel.open", "panel.post", "panel.continue"]);
+const PANEL_COMMANDS = new Set([
+  "panel.open",
+  "panel.post",
+  "panel.continue",
+  "panel.pause",
+  "panel.resume",
+  "panel.topic.update",
+]);
+const RUN_ACCESS_NEEDS_FULL_ACCESS =
+  "Run access needs a person, or a calling thread in Full access. Start without codeAccess, or ask the user to turn it on.";
 
 const invalid = (message: string) =>
   new OrchestratorMcpFailure({ code: "invalid_request", message });
@@ -100,12 +113,19 @@ const make = Effect.gen(function* () {
     return dispatchFailure(error);
   };
 
-  /** The panel's current state, for a replayed call. */
+  /** The panel's current state, with who paused it and who sits out. */
   const currentState = Effect.fn("PanelMcpService.currentState")(function* (threadId: ThreadId) {
     const { thread } = yield* threads
       .getThreadRecords(threadId, [])
       .pipe(Effect.mapError(unavailable));
-    return thread.panel === undefined ? ("interrupted" as const) : panelWaitState(thread.panel);
+    if (thread.panel === undefined) return { state: "interrupted" as const };
+    const pausedBy = panelPausedBy(thread.panel);
+    const benched = panelBenched(thread.panel);
+    return {
+      state: panelWaitState(thread.panel),
+      ...(pausedBy === undefined ? {} : { pausedBy }),
+      ...(benched.length === 0 ? {} : { benched }),
+    };
   });
 
   const loadPanel = Effect.fn("PanelMcpService.loadPanel")(function* (
@@ -160,6 +180,16 @@ const make = Effect.gen(function* () {
     }
     const rounds = input.rounds ?? PANEL_DEFAULT_ROUNDS;
     if (rounds < PANEL_MIN_ROUNDS) return yield* invalid("Choose between 1 and 5 rounds.");
+    const codeAccess = input.codeAccess ?? undefined;
+    if (codeAccess !== undefined && input.codeAgent == null) {
+      return yield* invalid("codeAccess needs `codeAgent`.");
+    }
+    if (codeAccess === "run" && started?.runtimeMode !== "full-access") {
+      return yield* new OrchestratorMcpFailure({
+        code: "runtime_mode_escalation_denied",
+        message: RUN_ACCESS_NEEDS_FULL_ACCESS,
+      });
+    }
 
     const key = yield* requestKey(input.clientRequestId);
     const threadId = stableThreadId({ scope, requestKey: `panel-start:${key}`, index: 0 });
@@ -175,6 +205,7 @@ const make = Effect.gen(function* () {
         model: participant.model,
         ...(participant.options === undefined ? {} : { options: participant.options }),
       },
+      ...(role === "code_agent" && codeAccess === "run" ? { access: "run" as const } : {}),
     }));
     const command = {
       type: "panel.create",
@@ -213,6 +244,7 @@ const make = Effect.gen(function* () {
     ].map((participant) =>
       participant.role === "code_agent" ? `@${PANEL_CODE_HANDLE}` : `@${participant.handle}`,
     );
+    const codeAgent = roster.find((participant) => participant.role === "code_agent");
     return {
       threadId,
       link: threadLinkFor(scope, threadId, thread.title),
@@ -221,52 +253,91 @@ const make = Effect.gen(function* () {
           ? panelWaitState(thread.panel)
           : "running",
       handles,
+      ...(codeAgent === undefined ? {} : { codeAccess: codeAgent.access ?? "read" }),
     } satisfies OrchestratorMcpPanelResult;
   });
 
+  const OPERATIONS = {
+    post: "panel-post",
+    continue: "panel-continue",
+    pause: "panel-pause",
+    resume: "panel-resume",
+    update_topic: "panel-topic",
+  } as const;
+
   const control = Effect.fn("PanelMcpService.control")(function* (
     scope: McpInvocationScope,
-    input: Omit<OrchestratorMcpPanelInput, "environmentId">,
+    input: Omit<OrchestratorMcpPanelInput, "environmentId"> & {
+      readonly action: Exclude<OrchestratorMcpPanelInput["action"], "start">;
+    },
   ) {
+    const { action } = input;
     const threadId = input.threadId ?? undefined;
     const message = input.message ?? undefined;
-    if (input.action === "post" && (threadId === undefined || message === undefined)) {
+    const topic = input.topic ?? undefined;
+    if (action === "post" && (threadId === undefined || message === undefined)) {
       return yield* invalid("post needs `threadId` and `message`.");
     }
-    if (threadId === undefined) return yield* invalid("continue needs `threadId`.");
+    if (action === "update_topic" && (threadId === undefined || topic === undefined)) {
+      return yield* invalid("update_topic needs `threadId` and `topic`.");
+    }
+    if (threadId === undefined) return yield* invalid(`${action} needs \`threadId\`.`);
     const panel = yield* loadPanel(scope, threadId);
     const key = yield* requestKey(input.clientRequestId);
-    const operation = input.action === "post" ? "panel-post" : "panel-continue";
+    const operation = OPERATIONS[action];
     const commandId = stableCommandId({ scope, requestKey: key, operation });
     const attribution = { createdBy: "agent" as const, ...senderFields(scope) };
-    const result = yield* (
-      input.action === "post"
-        ? panels.post({
+    const messageId = () =>
+      stableOperationMessageId({ scope, requestKey: key, operation }) satisfies MessageId;
+    const dispatch = (() => {
+      switch (action) {
+        case "post":
+          return panels.post({
             type: "panel.post",
             commandId,
             threadId,
-            messageId: stableOperationMessageId({
-              scope,
-              requestKey: key,
-              operation,
-            }) satisfies MessageId,
+            messageId: messageId(),
             text: message!,
             ...attribution,
-          })
-        : panels.continue({ type: "panel.continue", commandId, threadId, ...attribution })
-    ).pipe(Effect.mapError(mapPanelError));
+          });
+        case "continue":
+          return panels.continue({ type: "panel.continue", commandId, threadId, ...attribution });
+        case "pause":
+          return panels.pause({
+            type: "panel.pause",
+            commandId,
+            threadId,
+            ...(input.now === true ? { now: true } : {}),
+            ...attribution,
+          });
+        case "resume":
+          return panels.resume({ type: "panel.resume", commandId, threadId, ...attribution });
+        case "update_topic":
+          return panels.updateTopic({
+            type: "panel.topic.update",
+            commandId,
+            threadId,
+            messageId: messageId(),
+            text: topic!,
+            ...attribution,
+          });
+      }
+    })();
+    yield* dispatch.pipe(Effect.mapError(mapPanelError));
+    // What the panel does now: a post to a paused panel waits, a pause may still be pausing.
     return {
       threadId,
       link: threadLinkFor(scope, threadId, panel.title),
-      state: result.replayed === true ? yield* currentState(threadId) : "running",
+      ...(yield* currentState(threadId)),
     } satisfies OrchestratorMcpPanelResult;
   });
 
   return PanelMcpService.of({
     run: Effect.fn("PanelMcpService.run")(function* (scope, input, started) {
-      return input.action === "start"
+      const { action } = input;
+      return action === "start"
         ? yield* start(scope, input, started)
-        : yield* control(scope, input);
+        : yield* control(scope, { ...input, action });
     }),
   });
 });

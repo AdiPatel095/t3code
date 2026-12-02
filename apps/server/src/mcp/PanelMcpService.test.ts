@@ -11,7 +11,7 @@ import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
-import type * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as PanelChatService from "../orchestration-v2/panel/PanelChatService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import type * as McpInvocationContext from "./McpInvocationContext.ts";
@@ -68,6 +68,7 @@ const makeLayer = (input: {
   readonly shells?: Record<string, OrchestrationV2ThreadShell | null>;
   readonly replayed?: boolean;
   readonly fail?: PanelChatService.PanelChatError | Orchestrator.OrchestratorV2Error;
+  readonly panel?: Record<string, unknown>;
 }) => {
   dispatched.length = 0;
   const shells: Record<string, OrchestrationV2ThreadShell | null> = {
@@ -91,6 +92,9 @@ const makeLayer = (input: {
           create: dispatch,
           post: dispatch,
           continue: dispatch,
+          pause: dispatch,
+          resume: dispatch,
+          updateTopic: dispatch,
         }),
         Layer.mock(ThreadManagementService.ThreadManagementService)({
           getThreadShell: (threadId) => Effect.succeed(shells[threadId] ?? null),
@@ -102,6 +106,7 @@ const makeLayer = (input: {
                   ...panelState,
                   status: input.replayed ? "idle" : "running",
                   idleReason: input.replayed ? "concluded" : null,
+                  ...input.panel,
                 },
               },
             } as never),
@@ -112,7 +117,10 @@ const makeLayer = (input: {
   );
 };
 
-const run = (input: Record<string, unknown>, started?: { interactionMode: string }) =>
+const run = (
+  input: Record<string, unknown>,
+  started?: { interactionMode: string; runtimeMode?: string },
+) =>
   Effect.flatMap(PanelMcpService.PanelMcpService, (service) =>
     service.run(
       scope,
@@ -125,8 +133,10 @@ const run = (input: Record<string, unknown>, started?: { interactionMode: string
     ),
   );
 
-const refusal = (input: Record<string, unknown>, started?: { interactionMode: string }) =>
-  run(input, started).pipe(Effect.flip);
+const refusal = (
+  input: Record<string, unknown>,
+  started?: { interactionMode: string; runtimeMode?: string },
+) => run(input, started).pipe(Effect.flip);
 
 it.effect("starts a panel under the caller with agent attribution and handles", () =>
   Effect.gen(function* () {
@@ -274,5 +284,145 @@ it.effect("posts and continues as the agent", () =>
         ["panel.continue", "agent"],
       ],
     );
+  }).pipe(Effect.provide(makeLayer({}))),
+);
+
+it.effect("pauses, resumes and replaces the topic as the agent", () =>
+  Effect.gen(function* () {
+    yield* run({ action: "pause", threadId: panelId });
+    yield* run({ action: "pause", threadId: panelId, now: true });
+    yield* run({ action: "resume", threadId: panelId });
+    const topic = yield* run({
+      action: "update_topic",
+      threadId: panelId,
+      topic: "Pick a queue design for 10k jobs a minute.",
+      clientRequestId: "topic-1",
+    });
+    assert.equal(topic.state, "running");
+    assert.deepEqual(
+      dispatched.map((command) => [
+        command.type,
+        "createdBy" in command ? command.createdBy : null,
+        "now" in command ? command.now : undefined,
+      ]),
+      [
+        ["panel.pause", "agent", undefined],
+        ["panel.pause", "agent", true],
+        ["panel.resume", "agent", undefined],
+        ["panel.topic.update", "agent", undefined],
+      ],
+    );
+    const update = dispatched[3];
+    assert.equal(update?.type, "panel.topic.update");
+    if (update?.type !== "panel.topic.update") return;
+    assert.equal(update.text, "Pick a queue design for 10k jobs a minute.");
+    assert.equal(update.senderThreadId, callerId);
+  }).pipe(Effect.provide(makeLayer({}))),
+);
+
+it.effect("refuses incomplete pause, resume and topic calls", () =>
+  Effect.gen(function* () {
+    const cases: ReadonlyArray<[Record<string, unknown>, string]> = [
+      [{ action: "pause" }, "pause needs `threadId`."],
+      [{ action: "resume", threadId: null }, "resume needs `threadId`."],
+      [{ action: "update_topic", threadId: panelId }, "update_topic needs `threadId` and `topic`."],
+    ];
+    for (const [input, message] of cases) {
+      const error = yield* refusal(input);
+      assert.equal(error.code, "invalid_request");
+      assert.equal(error.message, message);
+    }
+    assert.lengthOf(dispatched, 0);
+  }).pipe(Effect.provide(makeLayer({}))),
+);
+
+it.effect("reports who paused the panel and who sits out", () =>
+  Effect.gen(function* () {
+    const result = yield* run({ action: "pause", threadId: panelId });
+    assert.equal(result.state, "paused");
+    assert.equal(result.pausedBy, "agent");
+    assert.deepEqual(result.benched, ["@opus: usage limit"]);
+  }).pipe(
+    Effect.provide(
+      makeLayer({
+        panel: {
+          status: "idle",
+          idleReason: "paused",
+          pausedBy: "agent",
+          seats: [{ participantId: "p2", benched: { reason: "limited" } }],
+        },
+      }),
+    ),
+  ),
+);
+
+it.effect("surfaces the orchestrator's refusal of an agent's resume", () =>
+  Effect.gen(function* () {
+    const error = yield* refusal({ action: "resume", threadId: panelId });
+    assert.equal(error.code, "invalid_request");
+    assert.equal(error.message, "A person paused this panel chat. Only a person can resume it.");
+  }).pipe(
+    Effect.provide(
+      makeLayer({
+        fail: new Orchestrator.OrchestratorDispatchError({
+          commandId: CommandId.make("command:resume"),
+          commandType: "panel.resume",
+          cause: "A person paused this panel chat. Only a person can resume it.",
+        }),
+      }),
+    ),
+  ),
+);
+
+it.effect("gives the code agent run access only to a caller in Full access", () =>
+  Effect.gen(function* () {
+    const denied = yield* refusal(
+      { ...startInput, codeAccess: "run" },
+      { interactionMode: "default", runtimeMode: "auto" },
+    );
+    assert.equal(denied.code, "runtime_mode_escalation_denied");
+    assert.equal(
+      denied.message,
+      "Run access needs a person, or a calling thread in Full access. Start without codeAccess, or ask the user to turn it on.",
+    );
+    const withoutAgent = yield* refusal({
+      action: "start",
+      topic: startInput.topic,
+      panelists: startInput.panelists,
+      codeAccess: "run",
+    });
+    assert.equal(withoutAgent.message, "codeAccess needs `codeAgent`.");
+    assert.lengthOf(dispatched, 0);
+
+    const result = yield* run({ ...startInput, codeAccess: "run" });
+    const command = dispatched[0];
+    assert.equal(command?.type, "panel.create");
+    if (command?.type !== "panel.create") return;
+    assert.deepEqual(
+      command.participants.map((participant) => participant.access),
+      [undefined, undefined, "run"],
+    );
+    assert.equal(result.codeAccess, "run");
+  }).pipe(
+    Effect.provide(
+      makeLayer({
+        panel: {
+          participants: [
+            ...panelState.participants.slice(0, 2),
+            { id: "c", role: "code_agent", handle: "code", name: "Code agent", access: "run" },
+          ],
+        },
+      }),
+    ),
+  ),
+);
+
+it.effect("echoes read-only code access by default", () =>
+  Effect.gen(function* () {
+    const result = yield* run(startInput);
+    assert.equal(result.codeAccess, "read");
+    const command = dispatched[0];
+    if (command?.type !== "panel.create") return assert.fail("expected panel.create");
+    assert.isUndefined(command.participants[2]?.access);
   }).pipe(Effect.provide(makeLayer({}))),
 );

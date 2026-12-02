@@ -4,8 +4,10 @@ import {
   type ManagedPolicySummary,
   type ModelSelection,
   type OrchestrationV2AppThread,
+  type OrchestrationV2PanelParticipant,
   type OrchestrationV2PanelTurnKind,
   ProjectId,
+  ProviderDriverKind,
   ProviderInstanceId,
   type RuntimeMode,
   type ServerProvider,
@@ -13,11 +15,14 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import { acpPermissionDisposition } from "@t3tools/provider-acp/server/clientPolicy";
+import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProjectStore from "./ProjectStore.ts";
@@ -74,6 +79,8 @@ const supportedRuntimeModesByInstance = new Map<ProviderInstanceId, ReadonlyArra
   [grokInstanceId, ["approval-required", "auto", "full-access"]],
   [antigravityInstanceId, ["approval-required", "auto-accept-edits", "full-access"]],
 ]);
+// Only Codex keeps the project read-only in an OS sandbox while its code agent runs commands.
+const runAccessInstances = new Set<ProviderInstanceId>([providerInstanceId]);
 const providerInstanceFor = (instanceId: ProviderInstanceId) =>
   ({
     snapshot: {
@@ -81,7 +88,20 @@ const providerInstanceFor = (instanceId: ProviderInstanceId) =>
         supportedRuntimeModes: supportedRuntimeModesByInstance.get(instanceId),
       } as ServerProvider),
     },
-  }) as ProviderInstance;
+    orchestrationAdapter: {
+      getCapabilities: () =>
+        Effect.succeed({
+          runtimePolicy: {
+            enforcement: "native",
+            panelChat: {
+              readOnly: "enforced",
+              panelistToolsRemoved: true,
+              runAccess: runAccessInstances.has(instanceId),
+            },
+          },
+        }),
+    },
+  }) as unknown as ProviderInstance;
 
 const noWorkspace = { folders: [], extraRoots: [] };
 const trackedWorkspace = {
@@ -221,58 +241,58 @@ it.layer(layerTest)("RuntimePolicyV2", (it) => {
   );
 });
 
-it.effect.each([
-  { name: "project policy", layer: layerTest, cwd: "/project-root" },
-])("resolves the readonly panel roles under the $name", ({ layer, cwd }) =>
-  Effect.gen(function* () {
-    const policy = yield* RuntimePolicy.RuntimePolicyV2;
-    const thread = {
-      ...makeThread({ now: yield* DateTime.now, worktreePath: null }),
-      interactionMode: "plan",
-    } as const;
-    const panel: NonNullable<OrchestrationV2AppThread["panel"]> = {
-      participants: [],
-      rounds: 1,
-      status: "idle",
-      idleReason: "stopped",
-      run: null,
-      queue: [],
-      current: null,
-      pendingPost: null,
-      cursor: null,
-      lookupsThisRound: 0,
-      turnCount: 0,
-    };
-    const resolve = (panelTurnKind?: OrchestrationV2PanelTurnKind) =>
-      policy.resolve({
-        thread: { ...thread, panel },
-        modelSelection,
-        ...(panelTurnKind === undefined ? {} : { panelTurnKind }),
-      });
-    for (const [kind, role] of [
-      ["reply", "panelist"],
-      ["conclusion", "panelist"],
-      ["lookup", "code_agent"],
-      [undefined, "code_agent"],
-    ] as const) {
-      const resolved = yield* resolve(kind);
-      assert.deepEqual(resolved.panel, { role });
-      assert.deepEqual(resolved.sandboxPolicy, {
-        type: "readOnly",
-        access: { type: "fullAccess" },
-        networkAccess: false,
-      });
-      assert.include(resolved, {
-        cwd,
-        approvalPolicy: "never",
-        runtimeMode: "approval-required",
-        interactionMode: "default",
-      });
-    }
-    const ordinary = yield* policy.resolve({ thread, modelSelection });
-    assert.notProperty(ordinary, "panel");
-    assert.include(ordinary, { runtimeMode: "full-access", interactionMode: "plan" });
-  }).pipe(Effect.provide(layer)),
+it.effect.each([{ name: "project policy", layer: layerTest, cwd: "/project-root" }])(
+  "resolves the readonly panel roles under the $name",
+  ({ layer, cwd }) =>
+    Effect.gen(function* () {
+      const policy = yield* RuntimePolicy.RuntimePolicyV2;
+      const thread = {
+        ...makeThread({ now: yield* DateTime.now, worktreePath: null }),
+        interactionMode: "plan",
+      } as const;
+      const panel: NonNullable<OrchestrationV2AppThread["panel"]> = {
+        participants: [],
+        rounds: 1,
+        status: "idle",
+        idleReason: "stopped",
+        run: null,
+        queue: [],
+        current: null,
+        pendingPost: null,
+        cursor: null,
+        lookupsThisRound: 0,
+        turnCount: 0,
+      };
+      const resolve = (panelTurnKind?: OrchestrationV2PanelTurnKind) =>
+        policy.resolve({
+          thread: { ...thread, panel },
+          modelSelection,
+          ...(panelTurnKind === undefined ? {} : { panelTurnKind }),
+        });
+      for (const [kind, role] of [
+        ["reply", "panelist"],
+        ["conclusion", "panelist"],
+        ["lookup", "code_agent"],
+        [undefined, "code_agent"],
+      ] as const) {
+        const resolved = yield* resolve(kind);
+        assert.deepEqual(resolved.panel, { role });
+        assert.deepEqual(resolved.sandboxPolicy, {
+          type: "readOnly",
+          access: { type: "fullAccess" },
+          networkAccess: false,
+        });
+        assert.include(resolved, {
+          cwd,
+          approvalPolicy: "never",
+          runtimeMode: "approval-required",
+          interactionMode: "default",
+        });
+      }
+      const ordinary = yield* policy.resolve({ thread, modelSelection });
+      assert.notProperty(ordinary, "panel");
+      assert.include(ordinary, { runtimeMode: "full-access", interactionMode: "plan" });
+    }).pipe(Effect.provide(layer)),
 );
 
 it.layer(layerTaskFolderPolicy)("RuntimePolicyV2 in a task folder", (it) => {
@@ -339,3 +359,90 @@ it.layer(
     }),
   );
 });
+
+const layerRunAccess = layerTest.pipe(
+  Layer.provideMerge(
+    ServerConfig.layerTest(process.cwd(), { prefix: "t3-runtime-policy-scratch-" }).pipe(
+      Layer.provideMerge(NodeServices.layer),
+    ),
+  ),
+);
+
+it.effect("gives a run-mode code agent its scratch folder as the only writable root", () =>
+  Effect.gen(function* () {
+    const policy = yield* RuntimePolicy.RuntimePolicyV2;
+    const { stateDir } = yield* ServerConfig.ServerConfig;
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const thread = {
+      ...makeThread({ now: yield* DateTime.now, worktreePath: null }),
+      panel: {
+        participants: [],
+        rounds: 1,
+        status: "running",
+        idleReason: null,
+        run: null,
+        queue: [],
+        current: null,
+        pendingPost: null,
+        cursor: null,
+        lookupsThisRound: 0,
+        turnCount: 0,
+      },
+    } satisfies OrchestrationV2AppThread;
+    const codeAgent = {
+      id: "code",
+      role: "code_agent",
+      handle: "code",
+      name: "GPT-6.2-Sol",
+      driver: ProviderDriverKind.make("codex"),
+      modelSelection,
+      toolsRemoved: true,
+      access: "run",
+    } satisfies OrchestrationV2PanelParticipant;
+
+    const resolved = yield* policy.resolve({
+      thread,
+      modelSelection,
+      panelTurnKind: "lookup",
+      panelParticipant: codeAgent,
+    });
+    const scratchDir = resolved.panel?.scratchDir ?? "";
+    assert.equal(path.dirname(scratchDir), path.join(stateDir, "panel-scratch"));
+    assert.isTrue(yield* fileSystem.exists(scratchDir));
+    assert.deepEqual(resolved.panel, { role: "code_agent", access: "run", scratchDir });
+    assert.deepEqual(resolved.sandboxPolicy, {
+      type: "workspaceWrite",
+      writableRoots: [scratchDir],
+      networkAccess: true,
+    });
+    assert.include(resolved, {
+      cwd: scratchDir,
+      approvalPolicy: "never",
+      runtimeMode: "approval-required",
+      interactionMode: "default",
+    });
+    // Tracked folders would otherwise become writable roots.
+    assert.notProperty(resolved, "workspace");
+
+    const readOnly = {
+      type: "readOnly",
+      access: { type: "fullAccess" },
+      networkAccess: false,
+    };
+    for (const input of [
+      { panelTurnKind: "lookup", panelParticipant: { ...codeAgent, access: "read" } },
+      { panelTurnKind: "reply", panelParticipant: { ...codeAgent, role: "panelist" } },
+      {
+        panelTurnKind: "lookup",
+        panelParticipant: codeAgent,
+        modelSelection: { instanceId: grokInstanceId, model: "test-model" },
+      },
+    ] as const) {
+      const resolvedReadOnly = yield* policy.resolve({ thread, modelSelection, ...input });
+      assert.deepEqual(resolvedReadOnly.sandboxPolicy, readOnly);
+      assert.notProperty(resolvedReadOnly.panel ?? {}, "scratchDir");
+      assert.equal(resolvedReadOnly.cwd, "/project-root");
+    }
+  }).pipe(Effect.provide(layerRunAccess)),
+);

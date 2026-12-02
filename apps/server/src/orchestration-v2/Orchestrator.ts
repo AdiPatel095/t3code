@@ -58,6 +58,7 @@ import {
   type OrchestrationV2ProviderTurn,
   type OrchestrationV2RemoteTaskChild,
   type OrchestrationV2ModelSwitch,
+  type OrchestrationV2PanelContextReset,
   type OrchestrationV2PanelState,
   type OrchestrationV2PanelTurn,
   type OrchestrationV2Run,
@@ -79,6 +80,7 @@ import {
   resolveProviderInstanceEnabled,
   resolveProjectProviderInstanceEnabled,
   type ProviderSessionId,
+  type ProviderThreadId,
   RunId,
   RuntimeMode,
   ThreadLinkedPullRequest,
@@ -91,13 +93,18 @@ import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import {
   PANEL_AGENT_RUNNING_PER_PARENT,
-  PANEL_AGENT_RUNS_IN_A_ROW,
+  PANEL_AGENT_TURNS_WITHOUT_PERSON,
   PANEL_MAX_ROUNDS,
   PANEL_MIN_ROUNDS,
+  PANEL_NOTICE_PARTICIPANT_ID,
   PANEL_TEXT_MAX_CHARS,
+  PANEL_TOPIC_REPLACEMENTS,
   panelCodeCallouts,
   panelMentionedParticipantIds,
+  panelRosterKey,
+  panelStance,
   panelTitleSeed,
+  panelTopicKey,
 } from "@t3tools/shared/panelChat";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import { modelSwitchSince } from "./modelSwitch.ts";
@@ -242,12 +249,28 @@ import {
 import { planThreadDeletion } from "./ThreadDeletion.ts";
 import {
   classifyTurn,
+  holdPanel,
   openRunOfRounds,
+  panelSeat,
+  pausePanel,
   recordPost,
   recover,
+  resumePanel,
   settleTurn,
+  withPanelSeat,
+  type PanelActor,
   type PanelDecision,
 } from "./panel/PanelScheduler.ts";
+import {
+  PANEL_RESUMED_NOTICE,
+  PANEL_RUN_ACCESS_NOTICE,
+  PANEL_STOPPED_NOTICE,
+  PANEL_TOPIC_REPLACED_NOTICE,
+  panelOutcomeNotices,
+  panelQueuedHeader,
+  panelTransitionNotices,
+} from "./panel/PanelPresentation.ts";
+import { panelTopicChain } from "./panel/PanelTranscript.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
 
@@ -1592,23 +1615,44 @@ function providerThreadPredatesBoundary(
 function sessionsReleasedByFreshContext(
   projection: Pick<OrchestrationV2ThreadProjection, "providerSessions">,
   activeProviderThread: OrchestrationV2ProviderThread | undefined,
-  allThreadSessions = false,
 ): ReadonlyArray<OrchestrationV2ProviderSession> {
   const sessionId = activeProviderThread?.providerSessionId ?? null;
   return projection.providerSessions.filter(
     (session) =>
       session.status !== "stopped" &&
       session.status !== "error" &&
-      (allThreadSessions ||
-        (session.id === sessionId &&
-          !session.capabilities.sessions.supportsMultipleProviderThreadsPerSession)),
+      session.id === sessionId &&
+      !session.capabilities.sessions.supportsMultipleProviderThreadsPerSession,
   );
 }
 
 const FRESH_CONTEXT_DETACH_REASON = "Started a fresh session.";
 
 function stoppedPanelState(panel: OrchestrationV2PanelState): OrchestrationV2PanelState {
-  return { ...panel, status: "idle", idleReason: "stopped", queue: [], pendingPost: null };
+  const { pauseRequested: _requested, pausedBy: _by, ...rest } = panel;
+  return { ...rest, status: "idle", idleReason: "stopped", queue: [], pendingPost: null };
+}
+
+/** Stop ends a running or paused panel's run; a paused panel has no turn left to cut. */
+function panelStoppable(panel: OrchestrationV2PanelState | undefined): boolean {
+  return panel?.status === "running" || panel?.idleReason === "paused";
+}
+
+/**
+ * A panel keeps each participant's conversation, but at most one process per session-per-thread
+ * provider: those of other participants are released before a turn and resumed at their next one.
+ */
+function panelSessionsToRelease(
+  projection: Pick<OrchestrationV2ThreadProjection, "providerSessions">,
+  keptSessionId: ProviderSessionId | null | undefined,
+): ReadonlyArray<OrchestrationV2ProviderSession> {
+  return projection.providerSessions.filter(
+    (session) =>
+      session.status !== "stopped" &&
+      session.status !== "error" &&
+      session.id !== keptSessionId &&
+      !session.capabilities.sessions.supportsMultipleProviderThreadsPerSession,
+  );
 }
 
 function uniqueSessions(
@@ -7377,6 +7421,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       readonly participantId: string;
       readonly panelTurn: OrchestrationV2PanelTurn;
       readonly adapter: ProviderAdapter.ProviderAdapterV2["Service"];
+      /** The participant's kept conversation; absent starts a new one. */
+      readonly reuseProviderThreadId?: ProviderThreadId;
     },
   ) {
     // A compacted thread reads every run, but attempts, nodes, messages, provider turns and prompts
@@ -8697,6 +8743,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       isProviderSwitch &&
       activeProviderThread.nativeThreadRef !== null &&
       providerSwitchPlan?.transition.type === "restart_and_resume";
+    const panelProviderThread =
+      panel?.reuseProviderThreadId === undefined
+        ? undefined
+        : projection.providerThreads.find(
+            (candidate) => candidate.id === panel.reuseProviderThreadId,
+          );
     const releasableSessions = uniqueSessions([
       ...projection.providerSessions.filter(
         (session) =>
@@ -8704,9 +8756,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           session.status !== "stopped" &&
           session.status !== "error",
       ),
-      ...(freshContext
-        ? sessionsReleasedByFreshContext(projection, activeProviderThread, panel !== undefined)
-        : []),
+      ...(!freshContext
+        ? []
+        : panel !== undefined
+          ? panelSessionsToRelease(projection, panelProviderThread?.providerSessionId)
+          : sessionsReleasedByFreshContext(projection, activeProviderThread)),
     ]);
     const sessionsToDetach: Array<OrchestrationV2ProviderSession> = [];
     for (const detaching of releasableSessions) {
@@ -8730,7 +8784,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       pendingMergeBackTransfer === undefined &&
       (!isProviderSwitch || freshContext)
     ) {
-      const reusableProviderThread = freshContext ? undefined : activeProviderThread;
+      const reusableProviderThread = freshContext ? panelProviderThread : activeProviderThread;
       const adapter =
         panel?.adapter ??
         (yield* providerAdapters.get(modelSelection.instanceId).pipe(
@@ -14813,14 +14867,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ),
       );
     if (projection.thread.deletedAt !== null) return undefined;
-    if (projection.thread.panel?.status === "running") {
+    if (projection.thread.panel !== undefined && panelStoppable(projection.thread.panel)) {
+      const now = yield* DateTime.now;
       yield* emitPanelUpdated(
         command,
         events,
         projection.thread,
         stoppedPanelState(projection.thread.panel),
-        yield* DateTime.now,
+        now,
       );
+      yield* emitPanelNotices(command, events, projection.thread, [PANEL_STOPPED_NOTICE], now);
     }
     // Queued after the interrupt, since a thread's effects run in order.
     const stopDelegatedTasks =
@@ -16158,10 +16214,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       readonly createdBy: OrchestrationV2ConversationMessage["createdBy"];
       readonly senderThreadId?: OrchestrationV2ConversationMessage["senderThreadId"];
       readonly linkedSender?: OrchestrationV2ConversationMessage["linkedSender"];
+      readonly panelParticipantId?: string;
     },
     now: DateTime.Utc,
   ) {
-    const { createdBy, senderThreadId, linkedSender, ...content } = message;
+    const { createdBy, senderThreadId, linkedSender, panelParticipantId, ...content } = message;
     const emitEvent = emit(events, command);
     yield* emitEvent({
       type: "message.updated",
@@ -16176,6 +16233,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         createdBy,
         ...(senderThreadId === undefined ? {} : { senderThreadId }),
         ...(linkedSender === undefined ? {} : { linkedSender }),
+        ...(panelParticipantId === undefined ? {} : { panelParticipantId }),
         attachments: [],
         streaming: false,
         createdAt: now,
@@ -16207,21 +16265,121 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         messageId: message.id,
         inputIntent: "turn_start",
         text: message.text,
+        ...(panelParticipantId === undefined ? {} : { panelParticipantId }),
         attachments: [],
       },
     });
   });
 
+  /** Moderator lines only official clients show; their participant id keeps them out of prompts. */
+  const emitPanelNotices = Effect.fn("Orchestrator.emitPanelNotices")(function* (
+    command: OrchestrationV2ServerCommand,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    thread: OrchestrationV2AppThread,
+    notices: ReadonlyArray<string>,
+    now: DateTime.Utc,
+  ) {
+    if (notices.length === 0) return;
+    const written = (yield* Ref.get(events)).filter(
+      (event) =>
+        event.type === "message.updated" &&
+        event.payload.panelParticipantId === PANEL_NOTICE_PARTICIPANT_ID,
+    ).length;
+    for (const [index, text] of notices.entries()) {
+      yield* emitPanelUserMessage(
+        command,
+        events,
+        thread,
+        {
+          id: MessageId.make(`message:panel-notice:${command.commandId}:${written + index}`),
+          text,
+          creationSource: "server",
+          createdBy: "system",
+          panelParticipantId: PANEL_NOTICE_PARTICIPANT_ID,
+        },
+        now,
+      );
+    }
+  });
+
+  /** The turn a pause or a restart cut, as it was queued, so it can go first again. */
+  const panelRequeue = Effect.fn("Orchestrator.panelRequeue")(function* (
+    thread: OrchestrationV2AppThread & { readonly panel: OrchestrationV2PanelState },
+    current: NonNullable<OrchestrationV2PanelState["current"]>,
+  ) {
+    const { runs, messages } = yield* projectionStore
+      .getThreadRecords(thread.id, ["runs", "messages"], { messageRoles: ["user"] })
+      .pipe(
+        Effect.mapError((cause) => new OrchestratorProjectionError({ threadId: thread.id, cause })),
+      );
+    const run = runs.find((candidate) => candidate.id === current.runId);
+    const askedBy = run?.panelTurn?.askedBy;
+    const turn = {
+      participantId: current.participantId,
+      kind: current.kind,
+      round: current.round,
+      ...(askedBy === undefined ? {} : { askedBy }),
+    };
+    if (askedBy === undefined || run === undefined) return turn;
+    if (askedBy !== "user" && askedBy !== "agent") {
+      const asking = runs.findLast(
+        (source) =>
+          source.ordinal < run.ordinal &&
+          source.panelTurn?.kind === "reply" &&
+          source.panelTurn.participantId === askedBy,
+      );
+      return asking === undefined
+        ? turn
+        : { ...turn, request: { type: "run" as const, runId: asking.id } };
+    }
+    const markerTime =
+      messages.find((message) => message.id === run.userMessageId)?.createdAt.epochMilliseconds ??
+      Infinity;
+    const post = messages.findLast(
+      (message) =>
+        message.runId === null &&
+        message.panelParticipantId === undefined &&
+        message.createdAt.epochMilliseconds <= markerTime &&
+        panelMentionedParticipantIds(message.text, thread.panel.participants).includes(
+          current.participantId,
+        ),
+    );
+    return post === undefined
+      ? turn
+      : { ...turn, request: { type: "message" as const, messageId: post.id } };
+  });
+
+  /**
+   * Starts the decision's next turn, or settles turns that cannot start. `before` is the panel as
+   * the command found it; the notices for what changed are written ahead of the next turn.
+   */
   const startPanelTurn = Effect.fn("Orchestrator.startPanelTurn")(function* (
     command: OrchestrationV2ServerCommand,
     projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs">,
     decision: PanelDecision,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
     effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+    before: OrchestrationV2PanelState,
+    notices: ReadonlyArray<string> = [],
   ) {
     const { thread } = projection;
     let { state, next } = decision;
+    const written = [...notices];
+    const flushNotices = (final: OrchestrationV2PanelState, now: DateTime.Utc) =>
+      emitPanelNotices(
+        command,
+        events,
+        thread,
+        [...written, ...panelTransitionNotices(before, final)],
+        now,
+      );
     while (next !== null && thread.archivedAt === null && thread.deletedAt === null) {
+      // Turns an agent drives without a person pause the panel once they reach the guard.
+      if ((state.agentTurns ?? 0) >= PANEL_AGENT_TURNS_WITHOUT_PERSON) {
+        state = holdPanel(state, next, "agent_limit");
+        next = null;
+        break;
+      }
       const { participantId, kind, round, askedBy } = next;
       const participant = state.participants.find((candidate) => candidate.id === participantId);
       // The thread lock keeps this ordinal identical to the one dispatchMessage allocates.
@@ -16235,28 +16393,57 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ? Option.none()
           : yield* Effect.option(providerAdapters.get(participant.modelSelection.instanceId));
       if (participant === undefined || Option.isNone(adapter)) {
+        const settling = { ...state, current };
         ({ state, next } = settleTurn(
-          { ...state, current },
-          { participantId, kind, outcome: "unavailable", codeCallout: false },
+          settling,
+          { participantId, kind, outcome: "unavailable", codeCallout: false, askedBy },
           runId,
         ));
+        written.push(
+          ...panelOutcomeNotices({
+            before: settling,
+            after: state,
+            settled: { participantId, outcome: "unavailable" },
+          }),
+        );
         continue;
       }
+      const capabilities = yield* adapter.value
+        .getCapabilities()
+        .pipe(Effect.orElseSucceed(() => undefined));
+      const seat = panelSeat(state, participantId);
+      let reuse: OrchestrationV2ProviderThread | undefined;
+      let contextReset: OrchestrationV2PanelContextReset | undefined;
+      // A participant that completed a turn keeps its conversation; a lost one starts over.
+      if (
+        capabilities?.runtimePolicy.panelChat?.keepsConversation === true &&
+        seat?.providerThreadId !== undefined &&
+        seat.throughRunOrdinal !== undefined
+      ) {
+        const { providerThreads } = yield* projectionStore
+          .getThreadRecords(thread.id, ["providerThreads"])
+          .pipe(mapDispatchError(command));
+        const kept = providerThreads.find((candidate) => candidate.id === seat.providerThreadId);
+        if (kept === undefined || kept.status === "error" || kept.nativeThreadRef === null) {
+          contextReset = "session_lost";
+        } else if (kept.providerInstanceId !== participant.modelSelection.instanceId) {
+          contextReset = "settings_changed";
+        } else {
+          reuse = kept;
+        }
+      }
       const turnCount = state.turnCount + 1;
-      yield* emitPanelUpdated(
-        command,
-        events,
-        thread,
-        { ...state, current, turnCount },
-        yield* DateTime.now,
-      );
+      state = { ...state, current, turnCount, agentTurns: (state.agentTurns ?? 0) + 1 };
+      const now = yield* DateTime.now;
+      yield* flushNotices(state, now);
+      yield* emitPanelUpdated(command, events, thread, state, now);
       yield* dispatchMessage(
         {
           type: "message.dispatch",
           commandId: command.commandId,
           threadId: thread.id,
           messageId: MessageId.make(`message:panel:${thread.id}:turn:${turnCount}`),
-          text: "",
+          text: panelQueuedHeader(state, next, contextReset),
           attachments: [],
           modelSelection: participant.modelSelection,
           freshContext: true,
@@ -16269,20 +16456,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         {
           participantId,
           adapter: adapter.value,
+          ...(reuse === undefined ? {} : { reuseProviderThreadId: reuse.id }),
           panelTurn: {
             participantId,
             kind,
             round,
             totalRounds: state.run?.totalRounds ?? 0,
             ...(askedBy === undefined ? {} : { askedBy }),
+            ...(contextReset === undefined ? {} : { contextReset }),
           },
         },
       );
       return;
     }
-    if (next === null && state !== thread.panel) {
-      yield* emitPanelUpdated(command, events, thread, state, yield* DateTime.now);
+    const now = yield* DateTime.now;
+    if (state !== thread.panel) {
+      yield* emitPanelUpdated(command, events, thread, state, now);
     }
+    yield* flushNotices(state, now);
   });
 
   const dispatchPanelOpen = Effect.fn("Orchestrator.dispatchPanelOpen")(function* (
@@ -16332,17 +16523,30 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return yield* reject("Start the panel chat once this thread's worktree is set up.");
     }
     const agent = command.createdBy === "agent";
-    if (agent) {
-      let running = 0;
-      for (const childId of yield* liveSideChatIds(parent.id)) {
-        const child = yield* findThread(childId);
-        if (child?.panel?.status !== "running" || child.createdBy !== "agent") continue;
-        running += 1;
-        if (running >= PANEL_AGENT_RUNNING_PER_PARENT) {
-          return yield* reject(
-            "This thread already has 2 agent-started panel chats running. Wait for one to finish or stop it.",
-          );
-        }
+    const topicKey = panelTopicKey(command.topic);
+    const rosterKey = panelRosterKey(command.participants);
+    let running = 0;
+    for (const childId of yield* liveSideChatIds(parent.id)) {
+      const child = yield* findThread(childId);
+      if (child?.panel === undefined || child.archivedAt !== null) continue;
+      // The same question to the same models belongs in the panel that already has it.
+      if (child.panel.topicKey === topicKey && child.panel.rosterKey === rosterKey) {
+        return yield* reject(
+          `This thread already has a panel chat on this topic with these models: "${child.title}". Post to it, replace its topic, or continue it.`,
+        );
+      }
+      if (!agent) continue;
+      if (child.panel.idleReason === "paused" && child.panel.pausedBy === "agent_limit") {
+        return yield* reject(
+          `Panel chat "${child.title}" is waiting for a person. Starting another is not allowed until a person resumes or stops it.`,
+        );
+      }
+      if (child.panel.status !== "running" || child.createdBy !== "agent") continue;
+      running += 1;
+      if (running >= PANEL_AGENT_RUNNING_PER_PARENT) {
+        return yield* reject(
+          "This thread already has 2 agent-started panel chats running. Wait for one to finish or stop it.",
+        );
       }
     }
     const sourceRun = latestStableRun(sourceProjection);
@@ -16391,7 +16595,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       cursor: null,
       lookupsThisRound: 0,
       turnCount: 0,
-      ...(agent ? { agentRunsInARow: 1 } : {}),
+      seats: [],
+      topicMessageIds: [command.topicMessageId],
+      agentTurns: 0,
+      topicKey,
+      rosterKey,
     };
     const thread: OrchestrationV2AppThread = {
       ...targetThread,
@@ -16444,8 +16652,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         messageId: command.topicMessageId,
       }),
     ]);
-    yield* startPanelTurn(command, { thread, runs: [] }, openRunOfRounds(panel), events, effects);
+    const runs = command.participants.some(
+      (participant) => participant.role === "code_agent" && participant.access === "run",
+    );
+    yield* startPanelTurn(
+      command,
+      { thread, runs: [] },
+      openRunOfRounds(panel),
+      events,
+      effects,
+      panel,
+      runs ? [PANEL_RUN_ACCESS_NOTICE] : [],
+    );
   });
+
+  const panelAgentLimitMessage = `This panel chat ran ${PANEL_AGENT_TURNS_WITHOUT_PERSON} turns without a person and is paused. A person resumes it in T3 Code.`;
 
   const dispatchPanelControl = Effect.fn("Orchestrator.dispatchPanelControl")(function* (
     command: Extract<
@@ -16468,73 +16689,139 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         commandType: command.type,
         cause,
       });
-    if (
-      command.type === "panel.pause" ||
-      command.type === "panel.resume" ||
-      command.type === "panel.topic.update"
-    ) {
-      return yield* reject("This panel chat action is not available yet.");
-    }
     const projection = yield* loadProjectionForCommand(command, ["runs"]);
     const { thread } = projection;
     const { panel } = thread;
     if (panel === undefined || thread.archivedAt !== null || thread.deletedAt !== null) {
       return yield* reject("This panel chat is unavailable.");
     }
-    if (command.type === "panel.continue") {
-      if (panel.status === "running") return yield* reject("This panel chat is already running.");
-      if (panel.current !== null) return yield* reject("This panel chat is still stopping.");
-    }
-    const agent = command.createdBy === "agent";
-    const previousCount = panel.agentRunsInARow ?? 0;
-    if (agent && previousCount >= PANEL_AGENT_RUNS_IN_A_ROW) {
-      return yield* reject(
-        "This panel has had 4 agent-started runs in a row. A person must continue it in T3 Code, or start a new panel.",
-      );
-    }
+    const by: PanelActor = command.createdBy === "agent" ? "agent" : "person";
+    const isPaused = panel.status === "idle" && panel.idleReason === "paused";
+    const limitPaused = isPaused && panel.pausedBy === "agent_limit";
+    // A person acting on the panel restarts the count of turns run without one.
+    const base = by === "person" ? { ...panel, agentTurns: 0 } : panel;
+    const now = yield* DateTime.now;
+    const notices: string[] = [];
     let decision: PanelDecision;
-    if (command.type === "panel.continue") {
-      decision = openRunOfRounds(panel);
-    } else {
-      const text = command.text.trim();
-      if (text.length === 0) return yield* reject("Enter a message.");
-      if (text.length > PANEL_TEXT_MAX_CHARS) {
-        return yield* reject("Keep panel messages under 8,000 characters.");
+    switch (command.type) {
+      case "panel.continue": {
+        if (panel.status === "running") return yield* reject("This panel chat is already running.");
+        if (panel.current !== null) return yield* reject("This panel chat is still stopping.");
+        if (isPaused) {
+          return yield* reject(
+            by === "agent" && limitPaused
+              ? panelAgentLimitMessage
+              : "This panel chat is paused. Resume it.",
+          );
+        }
+        decision = openRunOfRounds(base);
+        break;
       }
-      yield* emitPanelUserMessage(
-        command,
-        events,
-        thread,
-        {
-          id: command.messageId,
-          text,
-          creationSource: agent ? "mcp" : "server",
-          createdBy: agent ? "agent" : "user",
-          ...(agent
-            ? { senderThreadId: command.senderThreadId, linkedSender: command.linkedSender }
-            : {}),
-        },
-        yield* DateTime.now,
-      );
-      decision = recordPost(panel, {
-        messageId: command.messageId,
-        mentionedParticipantIds: panelMentionedParticipantIds(text, panel.participants),
-      });
+      case "panel.pause": {
+        if (panel.status !== "running") return yield* reject("This panel chat is not running.");
+        decision = pausePanel(base, { by, now: command.now === true });
+        break;
+      }
+      case "panel.resume": {
+        const personPause = panel.pausedBy === undefined || panel.pausedBy === "person";
+        if (isPaused) {
+          if (by === "agent" && limitPaused) return yield* reject(panelAgentLimitMessage);
+          if (by === "agent" && personPause) {
+            return yield* reject("A person paused this panel chat. Only a person can resume it.");
+          }
+          decision = resumePanel(base);
+          notices.push(PANEL_RESUMED_NOTICE);
+          break;
+        }
+        if (panel.status === "running" && panel.pauseRequested === true) {
+          if (panel.current?.pausing === true) {
+            return yield* reject("This panel chat is pausing.");
+          }
+          if (by === "agent" && personPause) {
+            return yield* reject("A person paused this panel chat. Only a person can resume it.");
+          }
+          decision = resumePanel(base);
+          break;
+        }
+        return yield* reject(
+          panel.status === "running"
+            ? "This panel chat is already running."
+            : "Nothing to resume. Continue starts new rounds.",
+        );
+      }
+      case "panel.post":
+      case "panel.topic.update": {
+        const topic = command.type === "panel.topic.update";
+        const text = command.text.trim();
+        if (text.length === 0) return yield* reject(topic ? "Enter a topic." : "Enter a message.");
+        if (text.length > PANEL_TEXT_MAX_CHARS) {
+          return yield* reject(
+            topic
+              ? "Keep the topic under 8,000 characters."
+              : "Keep panel messages under 8,000 characters.",
+          );
+        }
+        let withTopic = base;
+        if (topic) {
+          const originalTopicId =
+            panel.topicMessageIds?.[0] ??
+            (yield* loadProjectionForCommand(command, ["turnItems"], {
+              turnItemRunIds: [null],
+              turnItemTypes: ["user_message"],
+            })).turnItems.find((item) => item.type === "user_message")?.messageId;
+          if (originalTopicId === undefined)
+            return yield* reject("This panel chat is unavailable.");
+          const chain = panelTopicChain(panel, originalTopicId);
+          if (chain.length > PANEL_TOPIC_REPLACEMENTS) {
+            return yield* reject(
+              `This panel's topic has been replaced ${PANEL_TOPIC_REPLACEMENTS} times. Start a new panel.`,
+            );
+          }
+          withTopic = { ...base, topicMessageIds: [...chain, command.messageId] };
+          yield* emitPanelNotices(command, events, thread, [PANEL_TOPIC_REPLACED_NOTICE], now);
+        }
+        const agent = by === "agent";
+        yield* emitPanelUserMessage(
+          command,
+          events,
+          thread,
+          {
+            id: command.messageId,
+            text,
+            creationSource: agent ? "mcp" : "server",
+            createdBy: agent ? "agent" : "user",
+            ...(agent
+              ? { senderThreadId: command.senderThreadId, linkedSender: command.linkedSender }
+              : {}),
+          },
+          now,
+        );
+        decision = recordPost(withTopic, {
+          messageId: command.messageId,
+          mentionedParticipantIds: topic
+            ? []
+            : panelMentionedParticipantIds(text, panel.participants),
+          by,
+        });
+        break;
+      }
     }
-    const agentRunsInARow = agent
-      ? previousCount + 1
-      : panel.agentRunsInARow === undefined
-        ? undefined
-        : 0;
-    yield* startPanelTurn(
-      command,
-      projection,
-      agentRunsInARow === undefined
-        ? decision
-        : { ...decision, state: { ...decision.state, agentRunsInARow } },
-      events,
-      effects,
-    );
+    yield* startPanelTurn(command, projection, decision, events, effects, panel, notices);
+    // "Pause now" stops the speaker; its settlement puts the turn back at the head.
+    const cutRunId = decision.state.current?.pausing === true ? decision.state.current.runId : null;
+    if (command.type === "panel.pause" && cutRunId !== null && panel.current?.pausing !== true) {
+      yield* dispatchRunInterrupt(
+        {
+          type: "run.interrupt",
+          commandId: command.commandId,
+          threadId: thread.id,
+          runId: cutRunId,
+          reason: "Panel paused",
+        },
+        events,
+        effects,
+      );
+    }
   });
 
   const dispatchPanelSettle = Effect.fn("Orchestrator.dispatchPanelSettle")(function* (
@@ -16545,11 +16832,25 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const thread = yield* findThread(command.threadId);
     if (thread?.panel === undefined || thread.deletedAt !== null) return;
     const { panel } = thread;
+    const panelThread = { ...thread, panel };
     const { trigger } = command;
     if (trigger.type === "recovery") {
-      const recovered = recover(panel);
+      // A restart pauses the panel with the interrupted turn first in line.
+      const requeue =
+        panel.status === "running" && panel.current !== null
+          ? yield* panelRequeue(panelThread, panel.current)
+          : undefined;
+      const recovered = recover(panel, requeue);
       if (recovered !== panel) {
-        yield* emitPanelUpdated(command, events, thread, recovered, yield* DateTime.now);
+        const now = yield* DateTime.now;
+        yield* emitPanelUpdated(command, events, thread, recovered, now);
+        yield* emitPanelNotices(
+          command,
+          events,
+          thread,
+          panelTransitionNotices(panel, recovered),
+          now,
+        );
       }
       return;
     }
@@ -16590,21 +16891,44 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
 
     if (!terminal || (current === null && run.panelTurn.outcome !== undefined)) return;
-    const { kind, participantId } = run.panelTurn;
+    const { kind, participantId, askedBy } = run.panelTurn;
     const assistantText = projection.messages.map((message) => message.text).join("\n\n");
     const { outcome, detail } = classifyTurn({
       kind,
       runStatus: run.status,
       timedOut: current?.timedOut ?? false,
+      pausing: current?.pausing === true,
       assistantText,
       failure: latestRootProviderFailure(run, projection.turnItems),
     });
+    // Only a reply told it is the final round states a position.
+    const toldFinal =
+      kind === "reply" &&
+      askedBy === undefined &&
+      run.panelTurn.round > 0 &&
+      run.panelTurn.round === run.panelTurn.totalRounds;
+    const stance = !toldFinal
+      ? undefined
+      : outcome === "passed"
+        ? ("agree" as const)
+        : outcome === "replied"
+          ? panelStance(assistantText)
+          : undefined;
+    const requeue =
+      outcome === "paused" && current !== null
+        ? yield* panelRequeue(panelThread, current)
+        : undefined;
     const decision = settleTurn(
       panel,
       {
         participantId,
         kind,
         outcome,
+        askedBy,
+        stance,
+        runOrdinal: run.ordinal,
+        detail,
+        requeue,
         codeCallout:
           outcome === "replied" &&
           kind === "reply" &&
@@ -16615,6 +16939,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       },
       run.id,
     );
+    // A completed turn makes its provider thread the participant's kept conversation.
+    const state =
+      (outcome === "replied" || outcome === "passed") && run.providerThreadId !== null
+        ? withPanelSeat(decision.state, participantId, (seat) => ({
+            ...seat,
+            providerThreadId: run.providerThreadId!,
+          }))
+        : decision.state;
     yield* emit(
       events,
       command,
@@ -16631,11 +16963,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           outcome,
           ...(detail === undefined ? {} : { outcomeDetail: detail }),
           ...(decision.lookup === undefined ? {} : { lookup: decision.lookup }),
+          ...(stance === undefined ? {} : { stance }),
         },
       },
     });
     if (current !== null) {
-      yield* startPanelTurn(command, projection, decision, events, effects);
+      yield* startPanelTurn(
+        command,
+        projection,
+        { ...decision, state },
+        events,
+        effects,
+        panel,
+        panelOutcomeNotices({ before: panel, after: state, settled: { participantId, outcome } }),
+      );
     }
   });
 

@@ -110,7 +110,7 @@ const isProtocolError = Schema.is(ProviderAdapter.ProviderAdapterProtocolError);
 const MuseProviderCapabilitiesV2 = {
   runtimePolicy: {
     enforcement: "native",
-    panelChat: { readOnly: "declined", panelistToolsRemoved: false },
+    panelChat: { readOnly: "declined", panelistToolsRemoved: false, keepsConversation: false },
   },
   sessions: {
     supportsMultipleProviderThreadsPerSession: false,

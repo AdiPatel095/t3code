@@ -156,6 +156,80 @@ describe("CodexAdapterV2 assistant message streaming", () => {
   );
 });
 
+describe("CodexAdapterV2 panel threads", () => {
+  const panelPolicy = (
+    panel: NonNullable<ProviderAdapter.ProviderAdapterV2RuntimePolicy["panel"]>,
+    sandboxPolicy: Record<string, unknown> = {
+      type: "readOnly",
+      access: { type: "fullAccess" },
+      networkAccess: false,
+    },
+  ) =>
+    ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+      runtimeMode: "approval-required",
+      interactionMode: "default",
+      cwd: panel.scratchDir ?? "/workspace",
+      approvalPolicy: "never",
+      sandboxPolicy,
+      panel,
+    });
+  const params = (runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy) =>
+    CodexAdapterV2.codexThreadRuntimeParams({
+      threadId: ThreadId.make("thread:panel"),
+      mcpSession: undefined,
+      mcpServerOverrides: {},
+      runtimePolicy,
+    });
+
+  it("applies the panelist overrides on every start and resume, and keeps the code agent's tools", () => {
+    // resumeThread builds its params with this same function and the turn's runtime policy.
+    const panelist = params(panelPolicy({ role: "panelist" }));
+    assert.include(panelist.config, CodexAdapterV2.CODEX_PANELIST_TOOL_OVERRIDES);
+    const readOnly = params(panelPolicy({ role: "code_agent" }));
+    assert.include(readOnly.config, CodexAdapterV2.CODEX_PANEL_CODE_AGENT_TOOL_OVERRIDES);
+    assert.notProperty(readOnly.config, "features.shell_tool");
+    assert.notProperty(readOnly.config, "shell_environment_policy.set.T3_PANEL_SCRATCH");
+    assert.equal(readOnly.cwd, "/workspace");
+  });
+
+  it.effect("runs a run-mode code agent in its scratch folder with network on", () =>
+    Effect.gen(function* () {
+      const scratchDir = "/state/panel-scratch/thread_3a_panel";
+      const runtimePolicy = panelPolicy(
+        { role: "code_agent", access: "run", scratchDir },
+        { type: "workspaceWrite", writableRoots: [scratchDir], networkAccess: true },
+      );
+      const thread = params(runtimePolicy);
+      assert.equal(thread.cwd, scratchDir);
+      assert.equal(thread.config["shell_environment_policy.set.T3_PANEL_SCRATCH"], scratchDir);
+      assert.include(thread.config, CodexAdapterV2.CODEX_PANEL_CODE_AGENT_TOOL_OVERRIDES);
+      assert.notProperty(thread.config, "features.shell_tool");
+
+      const turn = yield* CodexAdapterV2.buildCodexTurnStartParams({
+        nativeThreadId: "native-panel-code-agent",
+        codexInput: [{ type: "text", text: "@code run the simulator" }],
+        runtimePolicy,
+        modelSelection: CODEX_TEST_MODEL_SELECTION,
+      });
+      assert.deepEqual(turn.sandboxPolicy, {
+        type: "workspaceWrite",
+        writableRoots: [scratchDir],
+        networkAccess: true,
+      });
+      assert.equal(turn.approvalPolicy, "never");
+    }),
+  );
+
+  it("keeps conversations and offers run access", () => {
+    assert.deepEqual(CodexAdapterV2.CodexProviderCapabilitiesV2.runtimePolicy.panelChat, {
+      readOnly: "enforced",
+      panelistToolsRemoved: true,
+      keepsConversation: true,
+      runAccess: true,
+    });
+  });
+});
+
 describe("CodexAdapterV2 runtime policy", () => {
   it.effect.each([undefined, false, true])(
     "selects native collaboration modes without prompt overrides with hasT3Mcp=%s",

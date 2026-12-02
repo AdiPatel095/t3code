@@ -72,6 +72,7 @@ export class PanelChatService extends Context.Service<
 
 const PARENT_UNAVAILABLE = "Panel chats start after the first message.";
 const PROVIDER_UNAVAILABLE = "This provider can't join a panel chat.";
+const RUN_UNAVAILABLE = "This provider can't run commands in a panel.";
 const isProjectionStoreThreadNotFoundError = Schema.is(ProjectionStoreThreadNotFoundError);
 const REASONING_OPTION_IDS = new Set([
   "reasoningEffort",
@@ -164,12 +165,15 @@ const make = Effect.gen(function* () {
       readonly instanceName: string;
       readonly effortLabel: string | undefined;
     }> = [];
-    for (const [index, { role, modelSelection }] of [
+    for (const [index, { role, modelSelection, access }] of [
       ...panelists.entries(),
       ...codeAgents.entries(),
     ]) {
       const participantRef = { role, index };
       const rejectProvider = () => reject(PROVIDER_UNAVAILABLE, participantRef);
+      if (role === "panelist" && access !== undefined) {
+        return yield* reject("Only the code agent takes an access setting.", participantRef);
+      }
       const provider = available.find(
         (candidate) => candidate.instanceId === modelSelection.instanceId,
       );
@@ -207,6 +211,9 @@ const make = Effect.gen(function* () {
         );
       }
       if (capability === undefined) return yield* rejectProvider();
+      if (access === "run" && capability.runAccess !== true) {
+        return yield* reject(RUN_UNAVAILABLE, participantRef);
+      }
 
       const caps = model.capabilities ?? {};
       const descriptors = getProviderOptionDescriptors({
@@ -244,6 +251,7 @@ const make = Effect.gen(function* () {
           ? PANEL_CODE_HANDLE
           : derivePanelHandle(model.shortName ?? model.name ?? model.slug, handles);
       handles.add(handle);
+      const effortLabel = getProviderOptionCurrentLabel(reasoning)?.trim() || undefined;
       resolved.push({
         participant: {
           id: role === "code_agent" ? PANEL_CODE_HANDLE : `p${resolved.length + 1}`,
@@ -253,9 +261,11 @@ const make = Effect.gen(function* () {
           driver: adapter.driver,
           modelSelection: selection,
           toolsRemoved: role === "code_agent" || capability.panelistToolsRemoved,
+          ...(effortLabel === undefined ? {} : { effort: effortLabel }),
+          ...(role === "code_agent" && access === "run" ? { access } : {}),
         },
         instanceName: provider.displayName ?? provider.instanceId,
-        effortLabel: getProviderOptionCurrentLabel(reasoning),
+        effortLabel,
       });
     }
     const participants = resolved.map(({ participant, instanceName, effortLabel }) => {

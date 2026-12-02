@@ -224,7 +224,12 @@ const OpenCode2ProviderCapabilities = {
   },
   runtimePolicy: {
     enforcement: "native",
-    panelChat: { readOnly: "enforced", panelistToolsRemoved: true },
+    panelChat: {
+      readOnly: "enforced",
+      panelistToolsRemoved: true,
+      keepsConversation: true,
+      runAccess: false,
+    },
   },
 } satisfies OrchestrationV2ProviderCapabilities;
 

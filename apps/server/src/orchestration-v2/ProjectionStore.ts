@@ -1027,6 +1027,15 @@ function preserveRunRecordedFields(
                   ...(nextTurn.lookup === undefined && recordedTurn.lookup !== undefined
                     ? { lookup: recordedTurn.lookup }
                     : {}),
+                  ...(nextTurn.context === undefined && recordedTurn.context !== undefined
+                    ? { context: recordedTurn.context }
+                    : {}),
+                  ...(nextTurn.contextReset === undefined && recordedTurn.contextReset !== undefined
+                    ? { contextReset: recordedTurn.contextReset }
+                    : {}),
+                  ...(nextTurn.stance === undefined && recordedTurn.stance !== undefined
+                    ? { stance: recordedTurn.stance }
+                    : {}),
                 },
         }),
   };

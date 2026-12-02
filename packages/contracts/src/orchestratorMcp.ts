@@ -716,12 +716,17 @@ export const OrchestratorMcpThreadWaitResult = Schema.Struct({
     Schema.Struct({
       state: OrchestratorMcpPanelState.annotate({
         description:
-          "concluded, agreed: result is the conclusion. answered: result is the addressed replies. Others: no result.",
+          "concluded, agreed: result is the conclusion. answered, paused: result is the replies to the newest post, if any. Others: no result.",
       }),
       result: Schema.optional(
         Schema.String.annotate({ description: "Written by the panel's models." }),
       ),
       resultTruncated: Schema.optional(Schema.Literal(true)),
+      pausedBy: Schema.optional(Schema.Literals(["person", "agent", "restart", "agent_limit"])),
+      /** Participants sitting out, for example "@gemini-4-neon: usage limit". */
+      benched: Schema.optional(Schema.Array(Schema.String)),
+      /** Final-round positions, for example "@gpt-6-2-sol: disagree". */
+      positions: Schema.optional(Schema.Array(Schema.String)),
     }),
   ),
 });
@@ -785,7 +790,9 @@ export const OrchestratorMcpProviderCapability = Schema.Struct({
   /** Models left out of `models`: unlisted visible models, or matches past the cap with `search`. */
   omittedModels: Schema.optional(NonNegativeInt),
   runtimeModes: Schema.optional(Schema.Array(RuntimeMode)),
-  panelRoles: Schema.optional(Schema.Array(Schema.Literals(["panelist", "code_agent"]))),
+  panelRoles: Schema.optional(
+    Schema.Array(Schema.Literals(["panelist", "code_agent", "code_agent_run"])),
+  ),
   canRunChildTask: Schema.Boolean,
   canRunCrossProviderChildTask: Schema.Boolean,
   constraints: Schema.Array(Schema.String),

@@ -10,13 +10,16 @@ import { panelMentionedParticipantIds } from "@t3tools/shared/panelChat";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  addressedRun,
   classifyTurn,
+  holdPanel,
   openRunOfRounds,
+  pausePanel,
   recordPost,
   recover,
+  resumePanel,
   settleTurn,
   type PanelDecision,
+  type PanelPost,
   type PanelSettledTurn,
 } from "./PanelScheduler.ts";
 
@@ -79,10 +82,23 @@ function finish(
   decision: PanelDecision,
   outcome: PanelSettledTurn["outcome"] = "replied",
   codeCallout = false,
+  extra: Partial<PanelSettledTurn> = {},
 ) {
   const state = beginTurn(decision);
   const { participantId, kind, runId } = state.current;
-  return settleTurn(state, { participantId, kind, outcome, codeCallout }, runId);
+  const askedBy = decision.next?.askedBy;
+  return settleTurn(
+    state,
+    {
+      participantId,
+      kind,
+      outcome,
+      codeCallout,
+      ...(askedBy === undefined ? {} : { askedBy }),
+      ...extra,
+    },
+    runId,
+  );
 }
 
 describe("open runs", () => {
@@ -187,23 +203,23 @@ describe("open runs", () => {
 });
 
 describe("posts and lookups", () => {
-  it("starts an open run after the cursor when an idle post mentions nobody", () => {
-    const state = panel({ cursor: "p2" });
-    const post = {
-      messageId: MessageId.make("open-post"),
-      mentionedParticipantIds: panelMentionedParticipantIds(
-        "@unknown, any thoughts?",
-        state.participants,
-      ),
-    };
-    expect(recordPost(state, post)).toEqual(openRunOfRounds(state));
+  const post = (id: string, text: string, by: PanelPost["by"] = "person"): PanelPost => ({
+    messageId: MessageId.make(id),
+    mentionedParticipantIds: panelMentionedParticipantIds(text, [...panelists, code]),
+    by,
   });
 
-  it("serves only the addressed panelists in roster order, even if none replies", () => {
+  it("starts an open run after the cursor when an idle post mentions nobody", () => {
+    const state = panel({ cursor: "p2" });
+    expect(recordPost(state, post("open-post", "@unknown, any thoughts?"))).toEqual(
+      openRunOfRounds(state),
+    );
+  });
+
+  it("answers the addressed panelists of a finished panel in roster order, even if none replies", () => {
     const state = panel({ cursor: "p1" });
     const request = { type: "message", messageId: MessageId.make("addressed-post") } as const;
-    const mentioned = panelMentionedParticipantIds("@b @a @b", state.participants);
-    const first = addressedRun(state, mentioned, request);
+    const first = recordPost(state, post("addressed-post", "@b @a @b"));
     expect(first.next).toEqual({
       participantId: "p1",
       kind: "reply",
@@ -211,7 +227,7 @@ describe("posts and lookups", () => {
       askedBy: "user",
       request,
     });
-    expect(first.state.run).toMatchObject({ mode: "addressed", round: 0, totalRounds: 0 });
+    expect(first.state.run).toBeNull();
     const second = finish(first, "passed");
     expect(second.next).toEqual({ ...first.next, participantId: "p2" });
     expect(finish(second, "failed")).toMatchObject({
@@ -220,30 +236,79 @@ describe("posts and lookups", () => {
     });
   });
 
-  it("uses the last pending post after the current reply, ahead of the call-out and round end", () => {
-    const initial = openRunOfRounds(panel({ rounds: 1, participants: [...panelists, code] }));
-    const inFlight = beginTurn(finish(finish(initial, "passed"), "failed"));
-    const firstPost = { messageId: MessageId.make("first-post"), mentionedParticipantIds: [] };
-    const lastPost = { messageId: MessageId.make("last-post"), mentionedParticipantIds: ["p2"] };
-    const first = recordPost(inFlight, firstPost);
-    const last = recordPost(first.state, lastPost);
-    expect(first).toEqual({ state: { ...inFlight, pendingPost: firstPost }, next: null });
-    expect(last).toEqual({ state: { ...inFlight, pendingPost: lastPost }, next: null });
-    const decision = settleTurn(
-      last.state,
-      { participantId: "p3", kind: "reply", outcome: "replied", codeCallout: true },
-      inFlight.current.runId,
-    );
-    expect(decision).toMatchObject({
-      state: { pendingPost: null, cursor: "p3", queue: [], lookupsThisRound: 0 },
-      next: {
-        participantId: "p2",
+  it("marks an agent's question so its answer says who asked", () => {
+    const first = recordPost(panel(), post("agent-post", "@c what now?", "agent"));
+    expect(first.next).toMatchObject({ participantId: "p3", askedBy: "agent", round: 0 });
+  });
+
+  it("lets a post to everyone join a running round without restarting it", () => {
+    const running = beginTurn(openRunOfRounds(panel({ rounds: 2 })));
+    const posted = recordPost(running, post("joins", "One more constraint."));
+    expect(posted).toEqual({ state: running, next: null });
+  });
+
+  it("answers an addressed post next and then goes on with the same round", () => {
+    const initial = openRunOfRounds(panel({ rounds: 2 }));
+    const running = beginTurn(initial);
+    const queued = running.queue;
+    const { state } = recordPost(running, post("ask-c", "@c what is the cap?"));
+    expect(state.queue).toEqual([
+      {
+        participantId: "p3",
         kind: "reply",
-        request: { type: "message", messageId: lastPost.messageId },
+        round: 1,
+        askedBy: "user",
+        request: { type: "message", messageId: MessageId.make("ask-c") },
       },
-      lookup: "requested",
+      ...queued,
+    ]);
+    const answered = settleTurn(
+      state,
+      { participantId: "p1", kind: "reply", outcome: "replied", codeCallout: false },
+      running.current.runId,
+    );
+    expect(answered.next).toMatchObject({ participantId: "p3", askedBy: "user", round: 1 });
+    const afterAnswer = finish(answered);
+    expect(afterAnswer.next).toEqual({ participantId: "p2", kind: "reply", round: 1 });
+    expect(afterAnswer.state.run).toMatchObject({ round: 1, roundsCompleted: 0 });
+  });
+
+  it("keeps a post made during the conclusion for after it, then starts new rounds", () => {
+    let decision = openRunOfRounds(panel({ rounds: 1 }));
+    for (let index = 0; index < 3; index++) decision = finish(decision);
+    expect(decision.next?.kind).toBe("conclusion");
+    const concluding = beginTurn(decision);
+    const posted = recordPost(concluding, post("late", "And the costs?"));
+    expect(posted.state.pendingPost).toEqual({
+      messageId: MessageId.make("late"),
+      mentionedParticipantIds: [],
     });
-    expect(finish(decision).state.idleReason).toBe("answered");
+    const settled = settleTurn(
+      posted.state,
+      { participantId: "p1", kind: "conclusion", outcome: "replied", codeCallout: false },
+      concluding.current.runId,
+    );
+    expect(settled.state).toMatchObject({ status: "running", pendingPost: null });
+    expect(settled.next).toMatchObject({ kind: "reply", round: 1 });
+  });
+
+  it("adds one round for a post in the final round, once, and never past eight", () => {
+    let decision = openRunOfRounds(panel({ rounds: 1 }));
+    decision = finish(decision);
+    const running = beginTurn(decision);
+    const added = recordPost(running, post("final-post", "Reconsider with this."));
+    expect(added.state.run).toMatchObject({ totalRounds: 2 });
+    expect(added.state.queue).toEqual([
+      { participantId: "p3", kind: "reply", round: 1 },
+      { participantId: "p1", kind: "reply", round: 2 },
+      { participantId: "p2", kind: "reply", round: 2 },
+      { participantId: "p3", kind: "reply", round: 2 },
+    ]);
+    const again = recordPost(added.state, post("second-post", "Also this."));
+    expect(again.state).toEqual(added.state);
+
+    const capped = { ...running, run: { ...running.run!, totalRounds: 8, round: 8 } };
+    expect(recordPost(capped, post("capped", "More?")).state).toEqual(capped);
   });
 
   it("places the user's code lookup first without spending the addressed round's lookup budget", () => {
@@ -252,6 +317,7 @@ describe("posts and lookups", () => {
     const start = recordPost(state, {
       messageId,
       mentionedParticipantIds: ["p3", "code", "p2", "p1"],
+      by: "person",
     });
     expect(start.next).toEqual({
       participantId: "code",
@@ -279,8 +345,29 @@ describe("posts and lookups", () => {
       next: null,
     });
 
-    const codeOnly = recordPost(state, { messageId, mentionedParticipantIds: ["code"] });
+    const codeOnly = recordPost(state, {
+      messageId,
+      mentionedParticipantIds: ["code"],
+      by: "person",
+    });
     expect(finish(codeOnly).state.idleReason).toBe("answered");
+  });
+
+  it("keeps the last run's summary when it answers on a finished panel", () => {
+    let decision = openRunOfRounds(panel({ rounds: 1 }));
+    for (let index = 0; index < 3; index++) {
+      decision = finish(decision, "replied", false, { stance: "agree" });
+    }
+    decision = finish(decision);
+    expect(decision.state).toMatchObject({
+      idleReason: "agreed",
+      run: { roundsCompleted: 1, agreed: true },
+    });
+    const summary = decision.state.run;
+    const answer = recordPost(decision.state, post("after", "@b one more thing"));
+    expect(answer.state.run).toEqual(summary);
+    const done = finish(answer);
+    expect(done.state).toMatchObject({ idleReason: "answered", run: summary });
   });
 
   it("queues one lookup per eligible reply and caps the round at two before resetting", () => {
@@ -329,6 +416,201 @@ describe("posts and lookups", () => {
   });
 });
 
+describe("pause and resume", () => {
+  it("lets the current turn finish, holds the queue, and resumes with the turn that was next", () => {
+    const running = beginTurn(openRunOfRounds(panel()));
+    const pausing = pausePanel(running, { by: "person", now: false });
+    expect(pausing.state).toMatchObject({
+      status: "running",
+      pauseRequested: true,
+      pausedBy: "person",
+    });
+    const settled = settleTurn(
+      pausing.state,
+      { participantId: "p1", kind: "reply", outcome: "replied", codeCallout: false },
+      running.current.runId,
+    );
+    expect(settled.next).toBeNull();
+    expect(settled.state).toMatchObject({
+      status: "idle",
+      idleReason: "paused",
+      pausedBy: "person",
+      cursor: "p1",
+      current: null,
+      run: { round: 1 },
+    });
+    expect(settled.state.queue[0]).toEqual({ participantId: "p2", kind: "reply", round: 1 });
+    expect(openRunOfRounds(settled.state)).toEqual({ state: settled.state, next: null });
+    const resumed = resumePanel(settled.state);
+    expect(resumed.next).toEqual({ participantId: "p2", kind: "reply", round: 1 });
+    expect(resumed.state).toMatchObject({ status: "running", idleReason: null });
+    expect(resumed.state.pausedBy).toBeUndefined();
+  });
+
+  it("cancels a pending pause on resume", () => {
+    const running = beginTurn(openRunOfRounds(panel()));
+    const pausing = pausePanel(running, { by: "person", now: false }).state;
+    const resumed = resumePanel(pausing).state;
+    expect(resumed.pauseRequested).toBeUndefined();
+    const next = settleTurn(
+      resumed,
+      { participantId: "p1", kind: "reply", outcome: "replied", codeCallout: false },
+      running.current.runId,
+    );
+    expect(next.next).toEqual({ participantId: "p2", kind: "reply", round: 1 });
+  });
+
+  it("puts a speaker cut by pause now back at the head", () => {
+    const running = beginTurn(openRunOfRounds(panel()));
+    const pausing = pausePanel(running, { by: "agent", now: true }).state;
+    expect(pausing.current).toMatchObject({ pausing: true });
+    const requeue = { participantId: "p1", kind: "reply", round: 1 } as const;
+    const settled = settleTurn(
+      pausing,
+      { participantId: "p1", kind: "reply", outcome: "paused", codeCallout: false, requeue },
+      running.current.runId,
+    );
+    expect(settled.state).toMatchObject({ idleReason: "paused", pausedBy: "agent" });
+    expect(settled.state.queue.slice(0, 2)).toEqual([
+      requeue,
+      { participantId: "p2", kind: "reply", round: 1 },
+    ]);
+    expect(settled.state.seats ?? []).toEqual([]);
+  });
+
+  it("does not hold a conclusion that is already being written", () => {
+    let decision = openRunOfRounds(panel({ rounds: 1 }));
+    for (let index = 0; index < 3; index++) decision = finish(decision);
+    const concluding = beginTurn(decision);
+    expect(pausePanel(concluding, { by: "person", now: false }).state).toBe(concluding);
+  });
+
+  it("answers a person's question while paused and pauses again; an agent's waits", () => {
+    const running = beginTurn(openRunOfRounds(panel()));
+    const paused = settleTurn(
+      pausePanel(running, { by: "person", now: false }).state,
+      { participantId: "p1", kind: "reply", outcome: "replied", codeCallout: false },
+      running.current.runId,
+    ).state;
+    const asked = recordPost(paused, {
+      messageId: MessageId.make("while-paused"),
+      mentionedParticipantIds: ["p3"],
+      by: "person",
+    });
+    expect(asked.next).toMatchObject({ participantId: "p3", askedBy: "user" });
+    expect(asked.state).toMatchObject({
+      status: "running",
+      pauseRequested: true,
+      pausedBy: "person",
+    });
+    const after = finish(asked);
+    expect(after.state).toMatchObject({ status: "idle", idleReason: "paused", pausedBy: "person" });
+    expect(after.state.queue[0]).toEqual({ participantId: "p2", kind: "reply", round: 1 });
+
+    const agentAsked = recordPost(paused, {
+      messageId: MessageId.make("agent-while-paused"),
+      mentionedParticipantIds: ["p3"],
+      by: "agent",
+    });
+    expect(agentAsked.next).toBeNull();
+    expect(agentAsked.state).toMatchObject({ status: "idle", idleReason: "paused" });
+    expect(agentAsked.state.queue[0]).toMatchObject({ participantId: "p3", askedBy: "agent" });
+  });
+
+  it("holds the next turn when the agent guard trips", () => {
+    const decision = openRunOfRounds(panel());
+    const held = holdPanel(decision.state, decision.next!, "agent_limit");
+    expect(held).toMatchObject({ status: "idle", idleReason: "paused", pausedBy: "agent_limit" });
+    expect(held.queue[0]).toEqual(decision.next);
+  });
+});
+
+describe("seats, bench and agreement", () => {
+  it("moves a seat's delta bound only on replied or passed", () => {
+    const running = beginTurn(openRunOfRounds(panel()));
+    const replied = settleTurn(
+      running,
+      { participantId: "p1", kind: "reply", outcome: "replied", codeCallout: false, runOrdinal: 7 },
+      running.current.runId,
+    );
+    expect(replied.state.seats).toEqual([{ participantId: "p1", throughRunOrdinal: 7 }]);
+    const p2 = beginTurn(replied);
+    const failed = settleTurn(
+      p2,
+      { participantId: "p2", kind: "reply", outcome: "failed", codeCallout: false, runOrdinal: 8 },
+      p2.current.runId,
+    );
+    expect(failed.state.seats).toContainEqual({ participantId: "p2", misses: 1 });
+  });
+
+  it("benches on a usage limit at once and drops its turns, and tries it once in the next run", () => {
+    let decision = openRunOfRounds(panel({ rounds: 3 }));
+    decision = finish(decision);
+    decision = finish(decision, "limited", false, { detail: "Quota reached." });
+    expect(decision.state.seats).toContainEqual({
+      participantId: "p2",
+      benched: { reason: "limited", detail: "Quota reached." },
+    });
+    expect(decision.state.queue.some((turn) => turn.participantId === "p2")).toBe(false);
+    for (const participantId of ["p3", "p1", "p3", "p1", "p3"]) {
+      expect(decision.next?.participantId).toBe(participantId);
+      decision = finish(decision);
+    }
+    expect(decision.next).toMatchObject({ participantId: "p1", kind: "conclusion" });
+    decision = finish(decision);
+    const next = openRunOfRounds(decision.state);
+    expect(next.state.seats).toContainEqual({ participantId: "p2", misses: 1 });
+    expect(next.state.queue.some((turn) => turn.participantId === "p2")).toBe(true);
+  });
+
+  it("benches after two misses in a row and hands the conclusion to the first active panelist", () => {
+    let decision = openRunOfRounds(panel({ rounds: 2 }));
+    decision = finish(decision, "failed");
+    decision = finish(decision);
+    decision = finish(decision);
+    decision = finish(decision, "timed_out");
+    expect(decision.state.seats).toContainEqual({
+      participantId: "p1",
+      misses: 2,
+      benched: { reason: "timed_out" },
+    });
+    decision = finish(decision);
+    decision = finish(decision);
+    expect(decision.next).toEqual({ participantId: "p2", kind: "conclusion", round: 2 });
+  });
+
+  it("stops the rounds when fewer than two panelists can reply", () => {
+    const two = panel({ participants: panelists.slice(0, 2), rounds: 3 });
+    let decision = openRunOfRounds(two);
+    decision = finish(decision);
+    decision = finish(decision, "unavailable");
+    expect(decision.next).toEqual({ participantId: "p1", kind: "conclusion", round: 1 });
+    const none = finish(openRunOfRounds(two), "limited");
+    expect(none.next).toBeNull();
+    expect(none.state.idleReason).toBe("no_replies");
+  });
+
+  it("agrees only when every active panelist's final-round position is agree", () => {
+    const run = (stances: ReadonlyArray<"agree" | "disagree" | undefined>) => {
+      let decision = openRunOfRounds(panel({ rounds: 1 }));
+      for (const stance of stances) decision = finish(decision, "replied", false, { stance });
+      return finish(decision).state.idleReason;
+    };
+    expect(run(["agree", "agree", "agree"])).toBe("agreed");
+    expect(run(["agree", "disagree", "agree"])).toBe("concluded");
+    expect(run(["agree", undefined, "agree"])).toBe("concluded");
+    let benched = openRunOfRounds(panel({ rounds: 1 }));
+    benched = finish(benched, "replied", false, { stance: "agree" });
+    benched = finish(benched, "limited");
+    benched = finish(benched, "passed");
+    expect(benched.state.run?.stances).toEqual([
+      { participantId: "p1", stance: "agree" },
+      { participantId: "p3", stance: "agree" },
+    ]);
+    expect(finish(benched).state.idleReason).toBe("agreed");
+  });
+});
+
 describe("stopping and recovery", () => {
   const stopped: PanelSettledTurn = {
     participantId: "p1",
@@ -342,6 +624,7 @@ describe("stopping and recovery", () => {
     const posted = recordPost(inFlight, {
       messageId: MessageId.make("cancelled-post"),
       mentionedParticipantIds: ["p2"],
+      by: "person",
     });
     const decision = settleTurn(posted.state, stopped, inFlight.current.runId);
     expect(decision).toMatchObject({
@@ -379,6 +662,24 @@ describe("stopping and recovery", () => {
     });
   });
 
+  it("ignores a pause-now settlement after Stop", () => {
+    const inFlight = beginTurn(openRunOfRounds(panel()));
+    const pausing = pausePanel(inFlight, { by: "person", now: true }).state;
+    const stoppedPanel: OrchestrationV2PanelState = {
+      ...pausing,
+      status: "idle",
+      idleReason: "stopped",
+      queue: [],
+      pendingPost: null,
+    };
+    const settled = settleTurn(
+      stoppedPanel,
+      { ...stopped, outcome: "paused" },
+      inFlight.current.runId,
+    );
+    expect(settled.state).toMatchObject({ idleReason: "stopped", queue: [], current: null });
+  });
+
   const messageId = MessageId.make("post-while-stopping");
   it.each([
     {
@@ -387,7 +688,7 @@ describe("stopping and recovery", () => {
       next: { participantId: "p2", kind: "reply", round: 1 },
     },
     {
-      mode: "addressed",
+      mode: "answer",
       text: "@c, any thoughts?",
       next: {
         participantId: "p3",
@@ -397,7 +698,7 @@ describe("stopping and recovery", () => {
         request: { type: "message", messageId },
       },
     },
-  ])("starts an $mode run for a post made while stopping", ({ mode, text, next }) => {
+  ])("starts an $mode run for a post made while stopping", ({ text, next }) => {
     const inFlight = beginTurn(openRunOfRounds(panel()));
     const stopping: OrchestrationV2PanelState = {
       ...inFlight,
@@ -410,7 +711,7 @@ describe("stopping and recovery", () => {
       messageId,
       mentionedParticipantIds: panelMentionedParticipantIds(text, stopping.participants),
     };
-    const posted = recordPost(stopping, post);
+    const posted = recordPost(stopping, { ...post, by: "person" });
     expect(posted).toEqual({ state: { ...stopping, pendingPost: post }, next: null });
 
     const settled = settleTurn(posted.state, stopped, inFlight.current.runId);
@@ -420,7 +721,6 @@ describe("stopping and recovery", () => {
       current: null,
       cursor: "p1",
       pendingPost: null,
-      run: { mode },
     });
     expect(settled.next).toEqual(next);
   });
@@ -432,23 +732,25 @@ describe("stopping and recovery", () => {
     expect(decision).toEqual({ state: inFlight, next: null });
   });
 
-  it("recovers into interrupted, drops all work, and remembers the cut-off speaker", () => {
+  it("recovers into a pause with the cut-off turn first, and keeps a pending pause's author", () => {
     const inFlight = beginTurn(openRunOfRounds(panel()));
-    const { state } = recordPost(inFlight, {
-      messageId: MessageId.make("lost-post"),
-      mentionedParticipantIds: [],
-    });
-    const recovered = recover(state);
+    const cut = { participantId: "p1", kind: "reply", round: 1 } as const;
+    const recovered = recover(inFlight, cut);
     expect(recovered).toMatchObject({
       status: "idle",
-      idleReason: "interrupted",
-      queue: [],
+      idleReason: "paused",
+      pausedBy: "restart",
       pendingPost: null,
       current: null,
-      cursor: "p1",
     });
+    expect(recovered.queue.slice(0, 2)).toEqual([
+      cut,
+      { participantId: "p2", kind: "reply", round: 1 },
+    ]);
     expect(recover(recovered)).toBe(recovered);
-    expect(openRunOfRounds(recovered).next?.participantId).toBe("p2");
+    expect(resumePanel(recovered).next).toEqual(cut);
+    const pausing = pausePanel(inFlight, { by: "person", now: false }).state;
+    expect(recover(pausing, cut).pausedBy).toBe("person");
   });
 });
 
@@ -486,6 +788,7 @@ describe("turn classification", () => {
     ["interrupted", { runStatus: "interrupted" }, { outcome: "stopped" }],
     ["cancelled", { runStatus: "cancelled" }, { outcome: "stopped" }],
     ["rolled back", { runStatus: "rolled_back" }, { outcome: "stopped" }],
+    ["paused now", { runStatus: "interrupted", pausing: true }, { outcome: "paused" }],
     [
       "timeout before status",
       { runStatus: "interrupted", timedOut: true },

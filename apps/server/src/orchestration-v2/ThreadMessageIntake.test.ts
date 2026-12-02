@@ -611,3 +611,138 @@ it.effect("a queued /logout edit without provider management must keep an attach
     expect(captured[2]).not.toHaveProperty("attachments");
   }).pipe(Effect.provide(layerIntakeTest)),
 );
+
+const panelThreadId = ThreadId.make("thread-panel");
+
+const panelMessage = (
+  text: string,
+  patch: Partial<Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>> = {},
+) =>
+  ({
+    type: "message.dispatch",
+    commandId: CommandId.make(`command:${text}`),
+    threadId: panelThreadId,
+    messageId: MessageId.make("message-panel"),
+    text,
+    attachments: [],
+    dispatchMode: { type: "queue_after_active" },
+    createdBy: "user",
+    creationSource: "web",
+    ...patch,
+  }) satisfies OrchestrationV2Command;
+
+const layerPanelIntake = (
+  captured: Array<OrchestrationV2Command | OrchestrationV2ServerCommand>,
+  panel: boolean,
+) => {
+  const record = (command: OrchestrationV2Command | OrchestrationV2ServerCommand) => {
+    captured.push(command);
+    return Effect.succeed({ storedEvents: [] } as never);
+  };
+  return Layer.mergeAll(
+    Layer.mock(PanelChatService.PanelChatService)({
+      post: record,
+      continue: record,
+      pause: record,
+      resume: record,
+      updateTopic: record,
+    }),
+    Layer.mock(ThreadManagementService.ThreadManagementService)({
+      getThreadShell: (threadId) =>
+        Effect.succeed(
+          (panel
+            ? { id: threadId, panel: { status: "running", idleReason: null } }
+            : { id: threadId }) as never,
+        ),
+      dispatch: record,
+      getThreadRecords: noPendingRuntimeRequests,
+    }),
+  );
+};
+
+it.effect("turns a person's message to a panel into a post or a control", () =>
+  Effect.gen(function* () {
+    const captured: Array<OrchestrationV2Command | OrchestrationV2ServerCommand> = [];
+    for (const text of [
+      "pause",
+      "Pause now.",
+      "resume",
+      "continue",
+      "stop",
+      "topic: Use the 2025 season only",
+      "Why 32 troops per probe?",
+    ]) {
+      yield* dispatchCommand(panelMessage(text)).pipe(
+        Effect.provide(layerPanelIntake(captured, true)),
+      );
+    }
+    expect(
+      captured.map((command) => ({
+        type: command.type,
+        ...("now" in command && command.now !== undefined ? { now: command.now } : {}),
+        ...("text" in command ? { text: command.text } : {}),
+        ...("messageId" in command ? { messageId: command.messageId } : {}),
+        ...("createdBy" in command && command.createdBy !== undefined
+          ? { createdBy: command.createdBy }
+          : {}),
+      })),
+    ).toEqual([
+      { type: "panel.pause" },
+      { type: "panel.pause", now: true },
+      { type: "panel.resume" },
+      { type: "panel.continue" },
+      { type: "thread.stop" },
+      {
+        type: "panel.topic.update",
+        text: "Use the 2025 season only",
+        messageId: MessageId.make("message-panel"),
+      },
+      {
+        type: "panel.post",
+        text: "Why 32 troops per probe?",
+        messageId: MessageId.make("message-panel"),
+      },
+    ]);
+    expect(
+      captured.every((command) => "threadId" in command && command.threadId === panelThreadId),
+    ).toBe(true);
+  }).pipe(Effect.provide(layerIntakeTest)),
+);
+
+it.effect("refuses attachments in a panel message", () =>
+  Effect.gen(function* () {
+    const captured: Array<OrchestrationV2Command | OrchestrationV2ServerCommand> = [];
+    const error = yield* dispatchCommand(
+      panelMessage("See the chart", {
+        attachments: [
+          {
+            type: "image",
+            id: ChatAttachmentId.make(createAttachmentId(panelThreadId)!),
+            name: "chart.png",
+            mimeType: "image/png",
+            sizeBytes: 3,
+          },
+        ],
+      }),
+    ).pipe(Effect.provide(layerPanelIntake(captured, true)), Effect.flip);
+    expect(error._tag).toBe("PanelChatError");
+    expect(error.message).toBe("Panel chats take text only. Send the message without attachments.");
+    expect(captured).toHaveLength(0);
+  }).pipe(Effect.provide(layerIntakeTest)),
+);
+
+it.effect("leaves an agent's message and other threads' messages to the orchestrator", () =>
+  Effect.gen(function* () {
+    const captured: Array<OrchestrationV2Command | OrchestrationV2ServerCommand> = [];
+    yield* dispatchCommand(panelMessage("pause", { createdBy: "agent" })).pipe(
+      Effect.provide(layerPanelIntake(captured, true)),
+    );
+    yield* dispatchCommand(panelMessage("pause")).pipe(
+      Effect.provide(layerPanelIntake(captured, false)),
+    );
+    expect(captured.map((command) => command.type)).toEqual([
+      "message.dispatch",
+      "message.dispatch",
+    ]);
+  }).pipe(Effect.provide(layerIntakeTest)),
+);

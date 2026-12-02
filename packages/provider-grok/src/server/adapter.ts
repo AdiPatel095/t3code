@@ -98,7 +98,7 @@ const GrokProviderCapabilitiesV2 = {
   ...AcpProviderCapabilitiesV2,
   runtimePolicy: {
     ...AcpProviderCapabilitiesV2.runtimePolicy,
-    panelChat: { readOnly: "declined", panelistToolsRemoved: false },
+    panelChat: { readOnly: "declined", panelistToolsRemoved: false, keepsConversation: false },
   },
   sessions: {
     ...AcpProviderCapabilitiesV2.sessions,

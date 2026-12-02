@@ -2933,7 +2933,9 @@ const make = Effect.gen(function* () {
           const panelRoles =
             constraints.length === 0 && provider.panelChat?.panelist
               ? provider.panelChat.codeAgent
-                ? (["panelist", "code_agent"] as const)
+                ? provider.panelChat.codeAgentRun === true
+                  ? (["panelist", "code_agent", "code_agent_run"] as const)
+                  : (["panelist", "code_agent"] as const)
                 : (["panelist"] as const)
               : undefined;
           const { listed, omitted } = listCapabilityModels({
@@ -3943,7 +3945,7 @@ const make = Effect.gen(function* () {
       if (result.panel !== undefined) {
         const state = panelWaitState(result.panel);
         const { runs, messages } =
-          state === "concluded" || state === "agreed" || state === "answered"
+          state === "concluded" || state === "agreed" || state === "answered" || state === "paused"
             ? yield* threadManagement
                 .getThreadRecords(input.threadId, ["runs", "messages"], {
                   messageRoles: ["user", "assistant"],

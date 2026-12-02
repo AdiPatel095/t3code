@@ -747,7 +747,13 @@ export const ClaudeProviderCapabilitiesV2 = {
   },
   runtimePolicy: {
     enforcement: "native",
-    panelChat: { readOnly: "enforced", panelistToolsRemoved: true },
+    panelChat: {
+      readOnly: "enforced",
+      panelistToolsRemoved: true,
+      keepsConversation: true,
+      // Its Linux sandbox needs socat and cannot reach host services on localhost.
+      runAccess: false,
+    },
   },
 } satisfies OrchestrationV2ProviderCapabilities;
 
@@ -3871,8 +3877,10 @@ export function claudeRuntimeQueryPolicyForRuntimePolicy(
       ? "default"
       : "auto"
     : requestedMode;
+  // A panel participant only ever reads, whatever sandbox its policy names.
   const readOnlyTools =
-    sandboxPolicyKindForClaudeRuntimePolicy(runtimePolicy) === "readOnly"
+    sandboxPolicyKindForClaudeRuntimePolicy(runtimePolicy) === "readOnly" ||
+    runtimePolicy.panel !== undefined
       ? runtimePolicy.panel?.role === "code_agent"
         ? [...CLAUDE_READ_ONLY_ALLOWED_TOOLS, ...CLAUDE_PANEL_CODE_AGENT_WEB_TOOLS]
         : CLAUDE_READ_ONLY_ALLOWED_TOOLS

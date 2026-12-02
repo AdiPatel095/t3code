@@ -40,6 +40,17 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 
+/** Commands that write runless panel messages (posts, topic replacements and notices). */
+const PANEL_RUNLESS_MESSAGE_COMMANDS: ReadonlySet<string> = new Set([
+  "panel.post",
+  "panel.topic.update",
+  "panel.turn.settle",
+  "panel.pause",
+  "panel.resume",
+  "panel.continue",
+  "thread.stop",
+]);
+
 export class EventSinkWriteError extends Schema.TaggedError<EventSinkWriteError>()(
   "EventSinkWriteError",
   {
@@ -845,16 +856,15 @@ const layerBase: Layer.Layer<
             }
           }
 
-          // Panel posts are runless, but sort after the latest existing run's items. The
-          // post may start a new run in this same commit, so read the range before applying it.
-          const latestPanelRun =
-            input.commandType === "panel.post" || input.commandType === "panel.topic.update"
-              ? (yield* sql<{ readonly ordinal: number }>`
+          // Panel posts and notices are runless, but sort after the latest existing run's items.
+          // The command may start a new run in this same commit, so read the range before applying it.
+          const latestPanelRun = PANEL_RUNLESS_MESSAGE_COMMANDS.has(input.commandType)
+            ? (yield* sql<{ readonly ordinal: number }>`
                   SELECT ordinal FROM orchestration_v2_projection_runs
                   WHERE thread_id = ${input.threadId}
                   ORDER BY ordinal DESC LIMIT 1
                 `)[0]
-              : undefined;
+            : undefined;
           const runId = input.updateDelegatedCompletionOnlyRunId;
           const normalized = yield* normalizeEvents(
             runId === undefined
