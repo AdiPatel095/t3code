@@ -1506,9 +1506,7 @@ export const layer = Layer.effect(
         );
         return;
       }
-      yield* correlateSnapshotWithSource(instance, result.value).pipe(
-        Effect.flatMap(syncProvider),
-      );
+      yield* correlateSnapshotWithSource(instance, result.value).pipe(Effect.flatMap(syncProvider));
     });
 
     const refreshUsageLimitsInFlightRef = yield* Ref.make<Option.Option<Deferred.Deferred<void>>>(

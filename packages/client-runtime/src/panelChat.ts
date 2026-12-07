@@ -134,11 +134,7 @@ function pausedStatus(
   };
 }
 
-function concludedText(
-  panel: OrchestrationV2PanelState,
-  agreedRun: boolean,
-  resolve: M,
-): string {
+function concludedText(panel: OrchestrationV2PanelState, agreedRun: boolean, resolve: M): string {
   const count = panel.run?.roundsCompleted ?? 0;
   const satOut = benchedNames(panel);
   const active = panel.participants.filter(

@@ -9070,7 +9070,9 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   threadId: appThreadId,
                   mcpSession: yield* readMcpSession(appThreadId),
                   stdioMcpServers,
-                  panelMcpServerOverrides: yield* readPanelMcpServerOverrides(threadInput.runtimePolicy),
+                  panelMcpServerOverrides: yield* readPanelMcpServerOverrides(
+                    threadInput.runtimePolicy,
+                  ),
                   ...(threadInput.modelSelection === undefined
                     ? {}
                     : {
@@ -10305,7 +10307,9 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   threadId: threadInput.targetThreadId,
                   mcpSession: yield* mcpSessions.read(threadInput.targetThreadId),
                   stdioMcpServers,
-                  panelMcpServerOverrides: yield* readPanelMcpServerOverrides(threadInput.runtimePolicy),
+                  panelMcpServerOverrides: yield* readPanelMcpServerOverrides(
+                    threadInput.runtimePolicy,
+                  ),
                   ...(threadInput.modelSelection === undefined
                     ? {}
                     : {
