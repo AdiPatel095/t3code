@@ -5,10 +5,11 @@ Purpose: T3 Code, a GUI for coding agents. A Node WebSocket server (`t3`) wraps 
 - Toolchain: Node 26.13.1 (`~/.local/node26/node-v26.13.1-linux-x64/bin` on the Linux box), pnpm 12.14.0, `vp` (vite-plus) from `node_modules/.bin`. Each shell: `export PATH=$HOME/.local/node26/node-v26.13.1-linux-x64/bin:$PWD/node_modules/.bin:$PATH`.
 - Install: `vp i`. Dev: `vp run dev` (see `docs/operations/00_development.md`; never point a dev server at `~/.t3/userdata`).
 - Test: `vp test run <files>` (`-t "<name>"` for one case). Typecheck: `vp run typecheck` in a package (`effect-tsgo tsrs --noEmit`). Before pushing: `vp run check:changed`. No repo-wide checks unless asked.
-- Fork build for the Linux box: `vp run --filter t3 build` (server + web client into `apps/server/dist`), then `node apps/server/scripts/cli.ts build-exe` (single binary `apps/server/dist-exe/t3`). Stage into `~/t3-panel-build/0.1.13` (`client/` without `*.map`, `t3`), smoke-test with `t3 serve --base-dir <tmp> --port <p> --host 127.0.0.1 --no-browser`, install with `~/t3-panel-build/install-linux.sh` (swaps into `~/.t3/runtime/versions/0.1.13`, restarts `t3code.service`, rolls back if T3 Connect does not come up). `.env.local` (git-ignored) must carry the four public Connect values from `.env.example` or the tunnel never starts.
+- Fork build for the Linux box (`~/t3-panel-build/build-<version>.sh`): `APP_VERSION=<v> vp run --filter t3 build` (server + web client into `apps/server/dist`), then `APP_VERSION=<v> node apps/server/scripts/cli.ts build-exe` (single binary `apps/server/dist-exe/t3`; needs Node 26.13.1). Stage = the official `t3-<v>-linux-x64.tar.gz` release archive (its `lib/`, `node_modules/`, `resource-monitor/`) with our `t3` and `client/` (without `*.map`) swapped in, plus `.install-complete` containing `<v>`. Smoke-test with `t3 serve --base-dir <tmp> --port <p> --host 127.0.0.1 --no-browser`. Install with `~/t3-panel-build/install-<v>.sh`: waits until no run is active, copies the stage to `~/.t3/runtime/versions/<v>`, sets `activeVersion` in `~/.t3/runtime/service-state.json` and the `ExecStart` path in `~/.config/systemd/user/t3code.service`, restarts, and restores both from `~/.t3/runtime-backup/pre-<v>/` if T3 Connect does not come up.
+- Fork build for the Mac app: `APP_VERSION=<v> node scripts/build-desktop-artifact.ts --platform mac --target dmg --arch arm64 --build-version <v>` with Node 26.13.1 and `~/.cargo/bin` on `PATH` (resource monitor). Output `release/T3-Code-<v>-arm64.dmg`: ad-hoc signed, same bundle id as the official app, no `app-update.yml` (never auto-updates). `.env.local` (git-ignored) must carry the four public Connect values from `.env.example` or the tunnel never starts.
 - Rules for agents: `AGENTS.md` (read first). Area docs: `docs/internals/` (table in `AGENTS.md`).
 
-Last verified: 2026-12-01 (branch `panel-chat-v2`, panel chat v2: kept sessions, pause/resume, official-client presentation, code agent run access)
+Last verified: 2026-12-07 (branch `panel-chat-0.1.14`: panel chat v2 merged with upstream v0.1.14)
 
 ## Layout
 
@@ -60,7 +61,8 @@ Last verified: 2026-12-01 (branch `panel-chat-v2`, panel chat v2: kept sessions,
 - **New orchestration command or event**: schema in `packages/contracts/src/orchestrationV2.ts`; decide in `Orchestrator.ts` (no I/O); project in `ProjectionStore.ts`; client state in `packages/client-runtime/src/state/`; tests next to each file.
 - **New MCP tool or action**: schema in `packages/contracts/src/orchestratorMcp.ts`, toolkit in `apps/server/src/mcp/toolkits/<area>/`, service method in a `*Service.ts`; check `apps/server/src/provider/agentContextBudget.json` (tool-list size budget) and `evals/`.
 - **User-facing copy**: `apps/{web,mobile}/src/i18n/translations/*.json` (`vp run i18n:generate`, `vp run i18n:check`).
-- **Ship to the Linux box**: build + stage + smoke + install as in the header; keep `~/.t3/runtime-backup/0.1.13-custom-prev` equal to the running binary before installing.
+- **Ship to the Linux box**: build + stage + smoke + install as in the header.
+- **Take a new upstream release**: branch `panel-chat-<v>` from the last panel branch, `git merge v<v>`, resolve, then `node .github/scripts/set-release-version.cjs <v>` and commit the stamp.
 
 ## Invariants and gotchas
 
@@ -68,4 +70,6 @@ Last verified: 2026-12-01 (branch `panel-chat-v2`, panel chat v2: kept sessions,
 - Never kill processes by name pattern; never start a server against `~/.t3/userdata`; never set `VITE_HTTP_URL`/`VITE_WS_URL` for dev.
 - Replacing the running `t3` binary: copy then `mv` (plain `cp` fails with "Text file busy"). Restarting `t3code.service` ends every running agent session on this box, including the one doing the install.
 - `AGENTS.md` forbids committing plans; specs for fork features live outside the repo (`~/Programs/CIT/handoff/2026-11-24-or-might-agent-panels/specs/`).
-- The fork's version is stamped 0.1.13 so the auto-updater does not replace it; an official 0.1.14 update would overwrite these builds (rebase then).
+- The fork's version is stamped to the upstream release it merged (0.1.14), so the update prompt stays quiet until the next official release; accepting an official update would replace these builds with ones that have no panel chat (merge the release instead).
+- Translations use gt v12 tagged templates (`` gt`…${{ name }}` ``, `msg`, `plural`/`select` with `part`); the old `gt("…{name}", vars)` form no longer type-checks.
+- Grok's SDK adapter (upstream v0.1.14) declares no `runtimePolicy.panelChat`, so Grok cannot join panels.
