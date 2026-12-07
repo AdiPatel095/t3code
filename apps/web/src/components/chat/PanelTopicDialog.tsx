@@ -8,7 +8,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { PANEL_TEXT_MAX_CHARS } from "@t3tools/shared/panelChat";
-import { useGT, useMessages } from "gt-react";
+import { useGT, useMessages, plural, part } from "gt-react";
 import { useId, useState } from "react";
 
 import { newMessageId } from "../../lib/utils";
@@ -65,13 +65,10 @@ export function PanelTopicDialog({
   const paused = panel.status === "idle" && panel.idleReason === "paused";
   const hint =
     panel.status === "running"
-      ? gt("The panel reads it on its next turns.")
+      ? gt`The panel reads it on its next turns.`
       : paused
-        ? gt("The panel reads it when it resumes.")
-        : gt(
-            "Starts {rounds, plural, one {{rounds} round} other {{rounds} rounds}} on the new topic.",
-            { rounds: panel.rounds },
-          );
+        ? gt`The panel reads it when it resumes.`
+        : gt`Starts ${plural({ rounds: panel.rounds }, { one: part`${{ rounds: panel.rounds }} round`, other: part`${{ rounds: panel.rounds }} rounds` })} on the new topic.`;
 
   function close() {
     if (!pending) setOpen(false);
@@ -96,7 +93,7 @@ export function PanelTopicDialog({
     setServerError(
       failure instanceof Error && failure.message
         ? failure.message
-        : gt("Could not replace the topic."),
+        : gt`Could not replace the topic.`,
     );
   }
 
@@ -114,7 +111,7 @@ export function PanelTopicDialog({
     >
       <DialogPopup bottomStickOnMobile={false} showCloseButton={false}>
         <DialogHeader>
-          <DialogTitle>{gt("Topic", { $context: "title of the panel topic dialog" })}</DialogTitle>
+          <DialogTitle>{gt({ context: "title of the panel topic dialog" })`Topic`}</DialogTitle>
         </DialogHeader>
         <DialogPanel>
           <div className="[&_[data-slot=textarea]]:max-h-[calc(16lh+var(--spacing)*3-2px)]">
@@ -123,7 +120,7 @@ export function PanelTopicDialog({
               value={text}
               readOnly={readOnly}
               disabled={pending}
-              aria-label={gt("Topic", { $context: "title of the panel topic dialog" })}
+              aria-label={gt({ context: "title of the panel topic dialog" })`Topic`}
               aria-invalid={error !== null || undefined}
               aria-describedby={error === null ? undefined : errorId}
               onChange={(event) => {
@@ -141,25 +138,25 @@ export function PanelTopicDialog({
         </DialogPanel>
         <DialogFooter className="items-center">
           <span className="me-auto text-2xs text-muted-foreground tabular-nums">
-            {gt("Rounds: {rounds}", { rounds: panel.rounds })}
+            {gt`Rounds: ${{ rounds: panel.rounds }}`}
           </span>
           {readOnly ? (
             <Button variant="ghost" onClick={close}>
-              {gt("Close")}
+              {gt`Close`}
             </Button>
           ) : (
             <>
               <Button variant="ghost" disabled={pending} onClick={close}>
-                {gt("Cancel")}
+                {gt`Cancel`}
               </Button>
               <Button disabled={!canReplace} onClick={() => void replace()}>
                 {pending ? (
                   <>
                     <Spinner aria-hidden size="xs" />
-                    {gt("Replacing…")}
+                    {gt`Replacing…`}
                   </>
                 ) : (
-                  gt("Replace topic")
+                  gt`Replace topic`
                 )}
               </Button>
             </>

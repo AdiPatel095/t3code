@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
@@ -457,7 +458,7 @@ const panelFixture = Effect.gen(function* () {
     adapterLayer,
     snapshotLayer,
     CommandReceiptStore.layer.pipe(Layer.provide(database)),
-    ProjectionStore.layer.pipe(Layer.provide(database)),
+    ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest), Layer.provide(database)),
     ProjectStore.layer.pipe(Layer.provide(database)),
     IdAllocator.layer,
     ServerSettings.layerTest({ continueThreadsAfterServerUpdate: true }),

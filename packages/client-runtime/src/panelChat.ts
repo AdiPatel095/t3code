@@ -17,8 +17,7 @@ import {
   panelReplyBudget,
 } from "@t3tools/shared/panelChat";
 import * as DateTime from "effect/DateTime";
-import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import { mFallback, msg, plural, part, type M } from "gt-i18n";
 
 export type PanelControlAction = "pause" | "pauseNow" | "resume" | "stop" | "continue";
 
@@ -63,7 +62,7 @@ type PanelRun = Pick<OrchestrationV2Run, "id" | "ordinal" | "panelTurn">;
 function participantLabel(
   participants: ReadonlyArray<OrchestrationV2PanelParticipant>,
   participantId: string | undefined,
-  resolve: MFunctionType,
+  resolve: M,
 ): string {
   const participant = participants.find((candidate) => candidate.id === participantId);
   if (participant === undefined) return "";
@@ -84,7 +83,7 @@ function benchedNames(
 function pausedStatus(
   panel: OrchestrationV2PanelState,
   participants: ReadonlyArray<OrchestrationV2PanelParticipant>,
-  resolve: MFunctionType,
+  resolve: M,
   unseenPosts: number,
 ): PanelStatus {
   const name = participantLabel(participants, panel.queue[0]?.participantId, resolve);
@@ -96,32 +95,33 @@ function pausedStatus(
   switch (panel.pausedBy) {
     case "agent_limit":
       text = resolve(
-        msg("Paused: {count} turns ran without a person", {
-          count: PANEL_AGENT_TURNS_WITHOUT_PERSON,
-        }),
+        msg`Paused: ${{ count: PANEL_AGENT_TURNS_WITHOUT_PERSON }} turns ran without a person`,
       );
       break;
     case "restart":
       text = placed
-        ? resolve(msg("Paused by a restart · round {round} of {total} · next: {name}", vars))
+        ? resolve(
+            msg`Paused by a restart · round ${{ round: vars.round }} of ${{ total: vars.total }} · next: ${{ name: vars.name }}`,
+          )
         : resolve(msg("Paused by a restart"));
       break;
     case "agent":
       text = placed
-        ? resolve(msg("Paused by an agent · round {round} of {total} · next: {name}", vars))
+        ? resolve(
+            msg`Paused by an agent · round ${{ round: vars.round }} of ${{ total: vars.total }} · next: ${{ name: vars.name }}`,
+          )
         : resolve(msg("Paused by an agent"));
       break;
     default:
       text = placed
-        ? resolve(msg("Paused · round {round} of {total} · next: {name}", vars))
-        : resolve(msg("Paused", { $context: "panel status" }));
+        ? resolve(
+            msg`Paused · round ${{ round: vars.round }} of ${{ total: vars.total }} · next: ${{ name: vars.name }}`,
+          )
+        : resolve(msg({ context: "panel status" })`Paused`);
   }
   if (unseenPosts > 0) {
     text = resolve(
-      msg(
-        "{status} · {count, plural, one {{count} new message} other {{count} new messages}} for the panel",
-        { status: text, count: unseenPosts },
-      ),
+      msg`${{ status: text }} · ${plural({ count: unseenPosts }, { one: part`${{ count: unseenPosts }} new message`, other: part`${{ count: unseenPosts }} new messages` })} for the panel`,
     );
   }
   return {
@@ -137,7 +137,7 @@ function pausedStatus(
 function concludedText(
   panel: OrchestrationV2PanelState,
   agreedRun: boolean,
-  resolve: MFunctionType,
+  resolve: M,
 ): string {
   const count = panel.run?.roundsCompleted ?? 0;
   const satOut = benchedNames(panel);
@@ -152,29 +152,21 @@ function concludedText(
   ).length;
   const text = agreedRun
     ? resolve(
-        msg(
-          "Concluded after {count, plural, one {{count} round} other {{count} rounds}}: everyone agreed",
-          { count },
-        ),
+        msg`Concluded after ${plural({ count }, { one: part`${{ count }} round`, other: part`${{ count }} rounds` })}: everyone agreed`,
       )
     : stances.length > 0
       ? resolve(
-          msg(
-            "Concluded after {count, plural, one {{count} round} other {{count} rounds}}: {agreed} of {total} agreed",
-            { count, agreed, total: active.length },
-          ),
+          msg`Concluded after ${plural({ count }, { one: part`${{ count }} round`, other: part`${{ count }} rounds` })}: ${{ agreed }} of ${{ total: active.length }} agreed`,
         )
       : resolve(
-          msg("Concluded after {count, plural, one {{count} round} other {{count} rounds}}", {
-            count,
-          }),
+          msg`Concluded after ${plural({ count }, { one: part`${{ count }} round`, other: part`${{ count }} rounds` })}`,
         );
   return satOut.length === 0
     ? text
-    : resolve(msg("{status} · {names} sat out", { status: text, names: satOut.join(", ") }));
+    : resolve(msg`${{ status: text }} · ${{ names: satOut.join(", ") }} sat out`);
 }
 
-function idleStatus(panel: OrchestrationV2PanelState, resolve: MFunctionType): PanelStatus {
+function idleStatus(panel: OrchestrationV2PanelState, resolve: M): PanelStatus {
   const key = panel.idleReason ?? "answered";
   const count = panel.run?.roundsCompleted ?? 0;
   let text: string;
@@ -185,13 +177,11 @@ function idleStatus(panel: OrchestrationV2PanelState, resolve: MFunctionType): P
       break;
     case "rounds_done":
       text = resolve(
-        msg("Rounds done after {count, plural, one {{count} round} other {{count} rounds}}", {
-          count,
-        }),
+        msg`Rounds done after ${plural({ count }, { one: part`${{ count }} round`, other: part`${{ count }} rounds` })}`,
       );
       break;
     case "stopped":
-      text = resolve(msg("Stopped", { $context: "panel status" }));
+      text = resolve(msg({ context: "panel status" })`Stopped`);
       break;
     case "interrupted":
       text = resolve(msg("Interrupted by a restart"));
@@ -220,7 +210,7 @@ export function panelStatus(
   panel: OrchestrationV2PanelState,
   participants: ReadonlyArray<OrchestrationV2PanelParticipant>,
   pending: PanelControlAction | null,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
   context: { readonly runs?: ReadonlyArray<PanelRun>; readonly unseenPosts?: number } = {},
 ): PanelStatus {
   const { current, run } = panel;
@@ -265,7 +255,7 @@ export function panelStatus(
     return {
       key: "paused_answering",
       vars,
-      text: resolve(msg("Paused · {name} is answering you", { name })),
+      text: resolve(msg`Paused · ${{ name }} is answering you`),
       actions: ["stop"],
       busy: null,
       tone: "default",
@@ -275,7 +265,7 @@ export function panelStatus(
     return {
       key: "pausing",
       vars,
-      text: resolve(msg("Pausing after {name} replies…", { name })),
+      text: resolve(msg`Pausing after ${{ name }} replies…`),
       actions: ["pauseNow", "resume", "stop"],
       busy: null,
       tone: "default",
@@ -286,28 +276,25 @@ export function panelStatus(
   let status: string;
   if (kind === "conclusion") {
     key = "conclusion";
-    status = resolve(msg("{name} is writing the conclusion", { name }));
+    status = resolve(msg`${{ name }} is writing the conclusion`);
   } else if (kind === "lookup") {
     key = round > 0 ? "round_lookup" : "lookup";
     status =
       round > 0
-        ? resolve(msg("Round {round} of {total} · Code agent is looking it up", { round, total }))
+        ? resolve(msg`Round ${{ round }} of ${{ total }} · Code agent is looking it up`)
         : resolve(msg("Code agent is looking it up"));
   } else {
     key = round > 0 ? "round_reply" : "reply";
     status =
       round > 0
-        ? resolve(msg("Round {round} of {total} · {name} is replying", { round, total, name }))
-        : resolve(msg("{name} is replying", { name }));
+        ? resolve(msg`Round ${{ round }} of ${{ total }} · ${{ name }} is replying`)
+        : resolve(msg`${{ name }} is replying`);
   }
 
   return {
     key,
     vars,
-    text:
-      panel.pendingPost === null
-        ? status
-        : resolve(msg("{status} · your message is next", { status })),
+    text: panel.pendingPost === null ? status : resolve(msg`${{ status }} · your message is next`),
     actions: kind === "conclusion" || panel.pendingPost !== null ? ["stop"] : ["pause", "stop"],
     busy: null,
     tone: "default",
@@ -494,31 +481,31 @@ function outcomeLine(
   turn: OrchestrationV2PanelTurn,
   speaker: OrchestrationV2PanelParticipant,
   missesInARow: number,
-  resolve: MFunctionType,
+  resolve: M,
 ): PanelTimelineLine | undefined {
   const { name } = speaker;
   const detail = turn.outcomeDetail;
   const benched = missesInARow >= 2;
   switch (turn.outcome) {
     case "passed":
-      return { label: resolve(msg("{name} passed", { name })) };
+      return { label: resolve(msg`${{ name }} passed`) };
     case "failed":
       return {
         label: benched
-          ? resolve(msg("{name} could not reply twice · sits out this run", { name }))
-          : resolve(msg("{name} could not reply", { name })),
+          ? resolve(msg`${{ name }} could not reply twice · sits out this run`)
+          : resolve(msg`${{ name }} could not reply`),
         tone: "danger",
         ...(detail ? { detail } : {}),
       };
     case "limited":
       return {
-        label: resolve(msg("{name} is out of quota · sits out this run", { name })),
+        label: resolve(msg`${{ name }} is out of quota · sits out this run`),
         tone: "danger",
         ...(detail ? { detail } : {}),
       };
     case "unavailable":
       return {
-        label: resolve(msg("{name} is unavailable · sits out this run", { name })),
+        label: resolve(msg`${{ name }} is unavailable · sits out this run`),
         tone: "danger",
       };
     case "timed_out": {
@@ -529,26 +516,20 @@ function outcomeLine(
       return benched
         ? {
             label: resolve(
-              msg(
-                "{name} was stopped after {minutes, plural, one {{minutes} minute} other {{minutes} minutes}} · sits out this run",
-                { name, minutes },
-              ),
+              msg`${{ name }} was stopped after ${plural({ minutes }, { one: part`${{ minutes }} minute`, other: part`${{ minutes }} minutes` })} · sits out this run`,
             ),
             tone: "danger",
           }
         : {
             label: resolve(
-              msg(
-                "{name} was stopped after {minutes, plural, one {{minutes} minute} other {{minutes} minutes}}",
-                { name, minutes },
-              ),
+              msg`${{ name }} was stopped after ${plural({ minutes }, { one: part`${{ minutes }} minute`, other: part`${{ minutes }} minutes` })}`,
             ),
           };
     }
     case "paused":
-      return { label: resolve(msg("{name} was paused mid-reply · goes again", { name })) };
+      return { label: resolve(msg`${{ name }} was paused mid-reply · goes again`) };
     case "stopped":
-      return { label: resolve(msg("{name} was stopped", { name })) };
+      return { label: resolve(msg`${{ name }} was stopped`) };
     default:
       return undefined;
   }
@@ -599,7 +580,7 @@ export function panelTimelineAnnotations(
   >,
   panel: Pick<OrchestrationV2PanelState, "participants"> &
     Partial<Pick<OrchestrationV2PanelState, "idleReason">>,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
   posts: ReadonlyArray<
     Pick<OrchestrationV2ConversationMessage, "role" | "runId" | "createdAt">
   > = [],
@@ -691,7 +672,7 @@ export function panelTimelineAnnotations(
           ? resolve(msg("asked by the agent"))
           : askingParticipant === undefined
             ? undefined
-            : resolve(msg("asked by {name}", { name: askingParticipant.name }));
+            : resolve(msg`asked by ${{ name: askingParticipant.name }}`);
     annotations.set(run.id, {
       speaker,
       ...seatOf(speaker, panelistIds),
@@ -727,7 +708,7 @@ function lineOf(
   turn: OrchestrationV2PanelTurn,
   speaker: OrchestrationV2PanelParticipant,
   missesInARow: number,
-  resolve: MFunctionType,
+  resolve: M,
 ): { readonly outcomeLine?: PanelTimelineLine } {
   const line = outcomeLine(turn, speaker, missesInARow, resolve);
   return line === undefined ? {} : { outcomeLine: line };
@@ -748,17 +729,14 @@ function timing(
 
 export function panelContinueTooltip(
   { participants, rounds }: Pick<OrchestrationV2PanelState, "participants" | "rounds">,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): string {
   const count = panelReplyBudget(
     participants.filter((participant) => participant.role === "panelist").length,
     rounds,
   );
   return resolve(
-    msg(
-      "Runs {rounds, plural, one {{rounds} more round} other {{rounds} more rounds}}: up to {count, plural, one {{count} reply} other {{count} replies}}.",
-      { rounds, count },
-    ),
+    msg`Runs ${plural({ rounds }, { one: part`${{ rounds }} more round`, other: part`${{ rounds }} more rounds` })}: up to ${plural({ count }, { one: part`${{ count }} reply`, other: part`${{ count }} replies` })}.`,
   );
 }
 
@@ -766,7 +744,7 @@ export function panelSendTooltip(
   text: string,
   panel: Pick<OrchestrationV2PanelState, "participants" | "rounds"> &
     Partial<Pick<OrchestrationV2PanelState, "status" | "idleReason">>,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): string {
   const { participants, rounds } = panel;
   const addressedIds = panelMentionedParticipantIds(text, participants);
@@ -780,27 +758,24 @@ export function panelSendTooltip(
   const paused = panel.status === "idle" && panel.idleReason === "paused";
   if (names) {
     return running
-      ? resolve(msg("Ask {names}: they answer next", { names }))
+      ? resolve(msg`Ask ${{ names }}: they answer next`)
       : paused
-        ? resolve(msg("Ask {names} now: the panel stays paused", { names }))
-        : resolve(msg("Send to {names}", { names }));
+        ? resolve(msg`Ask ${{ names }} now: the panel stays paused`)
+        : resolve(msg`Send to ${{ names }}`);
   }
   return running
     ? resolve(msg("Send to everyone: joins this run"))
     : paused
       ? resolve(msg("Send to everyone: read when the panel resumes"))
       : resolve(
-          msg(
-            "Send to everyone: starts {rounds, plural, one {{rounds} round} other {{rounds} rounds}}",
-            { rounds },
-          ),
+          msg`Send to everyone: starts ${plural({ rounds }, { one: part`${{ rounds }} round`, other: part`${{ rounds }} rounds` })}`,
         );
 }
 
 export function panelParticipantMenuItems(
   panel: Pick<OrchestrationV2PanelState, "participants">,
   query: string,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ) {
   const search = query.trim().toLowerCase();
   return panel.participants.flatMap((participant) => {

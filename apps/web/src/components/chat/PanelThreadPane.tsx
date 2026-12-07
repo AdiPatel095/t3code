@@ -50,7 +50,7 @@ export function PanelAddToChat({
         }
       />
       <TooltipPopup side="bottom">
-        {gt("Adds this panel chat to the main thread's next message.")}
+        {gt`Adds this panel chat to the main thread's next message.`}
       </TooltipPopup>
     </Tooltip>
   );
@@ -83,8 +83,8 @@ export function PanelDeleteButton({
           : await settlePromise(() =>
               api.dialogs.confirm(
                 [
-                  gt('Delete panel chat "{title}"?', { title }),
-                  gt("This permanently clears its conversation history."),
+                  gt`Delete panel chat "${{ title }}"?`,
+                  gt`This permanently clears its conversation history.`,
                 ].join("\n"),
                 { variant: "destructive" },
               ),
@@ -104,7 +104,7 @@ export function PanelDeleteButton({
       const error = squashAtomCommandFailure(result);
       toastManager.add({
         type: "error",
-        title: gt("Could not delete the panel chat"),
+        title: gt`Could not delete the panel chat`,
         ...(error instanceof Error ? { description: error.message } : {}),
       });
     }
@@ -115,7 +115,7 @@ export function PanelDeleteButton({
       variant="ghost"
       size="icon-xs"
       disabled={!canOperate || deleting}
-      aria-label={gt("Delete panel chat")}
+      aria-label={gt`Delete panel chat`}
       onClick={() => void removePanel()}
     >
       <Trash2Icon />

@@ -21,7 +21,7 @@ import {
   panelReplyBudget,
 } from "@t3tools/shared/panelChat";
 import * as Schema from "effect/Schema";
-import { useGT, useMessages } from "gt-react";
+import { useGT, useMessages, plural, part } from "gt-react";
 import { FileSearchIcon, PlusIcon, XIcon } from "lucide-react";
 import { useId, useRef, useState, type ReactNode } from "react";
 
@@ -164,11 +164,11 @@ function PanelSlotRow(props: {
           instanceEntries={props.providers}
           modelOptionsByInstance={props.models}
           triggerClassName="w-full max-w-none justify-start text-left sm:max-w-none"
-          {...(!model ? { triggerLabel: selection?.model ?? gt("Choose model") } : {})}
+          {...(!model ? { triggerLabel: selection?.model ?? gt`Choose model` } : {})}
           triggerDetail={effort.detail}
           triggerSuffix={
             <>
-              {mayReadFiles ? <span className={NOTE_CLASS}>{gt("May read files")}</span> : null}
+              {mayReadFiles ? <span className={NOTE_CLASS}>{gt`May read files`}</span> : null}
               {effort.suffix}
             </>
           }
@@ -196,8 +196,8 @@ function PanelSlotRow(props: {
         disabled={props.disabled}
         aria-label={
           role === "code_agent"
-            ? gt("Remove code agent")
-            : gt("Remove {name}", { name: model?.name ?? selection?.model ?? gt("Model") })
+            ? gt`Remove code agent`
+            : gt`Remove ${{ name: model?.name ?? selection?.model ?? gt`Model` }}`
         }
         onClick={props.onRemove}
       >
@@ -277,7 +277,7 @@ export function PanelSetupDialog(props: {
     );
   const full = draft.panelists.length >= PANEL_MAX_PANELISTS;
   const tooLong = draft.topic.trim().length > PANEL_TEXT_MAX_CHARS;
-  const roundsLabel = gt("Rounds", { $context: "noun, discussion rounds" });
+  const roundsLabel = gt({ context: "noun, discussion rounds" })`Rounds`;
 
   function updateDraft(next: PanelSetupDraft) {
     draftsByThread.set(threadKey, next);
@@ -337,7 +337,7 @@ export function PanelSetupDialog(props: {
     const error = squashAtomCommandFailure(result);
     toastManager.add({
       type: "error",
-      title: gt("Could not start the panel chat"),
+      title: gt`Could not start the panel chat`,
       ...(error instanceof Error ? { description: error.message } : {}),
     });
   }
@@ -414,16 +414,16 @@ export function PanelSetupDialog(props: {
         className="max-sm:[&>[data-slot=dialog-footer]]:flex-row max-sm:[&>[data-slot=dialog-footer]]:justify-end"
       >
         <DialogHeader>
-          <DialogTitle>{gt("New panel chat")}</DialogTitle>
+          <DialogTitle>{gt`New panel chat`}</DialogTitle>
         </DialogHeader>
         <DialogPanel>
           <div>
             <div className="flex items-center justify-between">
               <span className={LABEL_CLASS}>
-                {gt("Models", { $context: "noun, AI models in the panel" })}
+                {gt({ context: "noun, AI models in the panel" })`Models`}
               </span>
               <span className="text-2xs tabular-nums text-muted-foreground">
-                {gt("{count} of 5", { count: draft.panelists.length })}
+                {gt`${{ count: draft.panelists.length }} of 5`}
               </span>
             </div>
             <div className="flex flex-col gap-0.5">
@@ -440,10 +440,10 @@ export function PanelSetupDialog(props: {
                 onClick={addPanelist}
               >
                 <PlusIcon />
-                {gt("Add model")}
+                {gt`Add model`}
               </Button>
             </DisabledButtonHint>
-            <p className={NOTE_CLASS}>{gt("The first model also writes the conclusion.")}</p>
+            <p className={NOTE_CLASS}>{gt`The first model also writes the conclusion.`}</p>
             {eligibleModelCount < PANEL_MIN_PANELISTS ? (
               <p className="text-xs text-muted-foreground">
                 {resolve(PANEL_SETUP_REASONS.unavailable)}
@@ -451,14 +451,14 @@ export function PanelSetupDialog(props: {
             ) : null}
           </div>
           <div>
-            <div className={LABEL_CLASS}>{gt("Code agent")}</div>
+            <div className={LABEL_CLASS}>{gt`Code agent`}</div>
             {draft.codeAgent ? (
               <>
                 {renderSlot(draft.codeAgent)}
                 {roster.codeAgent ? (
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 pb-1">
                     <ToggleGroup
-                      aria-label={gt("Code agent access")}
+                      aria-label={gt`Code agent access`}
                       value={[codeAccess]}
                       disabled={pending}
                       onValueChange={([value]) => {
@@ -468,20 +468,18 @@ export function PanelSetupDialog(props: {
                       }}
                     >
                       <ToggleGroupItem value="read">
-                        {gt("Read only", { $context: "code agent access" })}
+                        {gt({ context: "code agent access" })`Read only`}
                       </ToggleGroupItem>
                       <ToggleGroupItem value="run" disabled={!runSupported}>
-                        {gt("Read and run commands", { $context: "code agent access" })}
+                        {gt({ context: "code agent access" })`Read and run commands`}
                       </ToggleGroupItem>
                     </ToggleGroup>
                     <span className={NOTE_CLASS}>
                       {!runSupported
                         ? resolve(PANEL_SETUP_REASONS.noRun)
                         : codeAccess === "run"
-                          ? gt(
-                              "Runs commands in this project without asking. Project files stay read-only.",
-                            )
-                          : gt("Reads this project's code when asked")}
+                          ? gt`Runs commands in this project without asking. Project files stay read-only.`
+                          : gt`Reads this project's code when asked`}
                     </span>
                   </div>
                 ) : null}
@@ -498,10 +496,10 @@ export function PanelSetupDialog(props: {
                   }}
                 >
                   <FileSearchIcon />
-                  {gt("Add code agent")}
+                  {gt`Add code agent`}
                 </Button>
                 <span className="ms-auto text-end text-2xs text-muted-foreground">
-                  {gt("Reads this project's code when asked")}
+                  {gt`Reads this project's code when asked`}
                 </span>
               </div>
             )}
@@ -523,9 +521,7 @@ export function PanelSetupDialog(props: {
               ))}
             </ToggleGroup>
             <span className="ms-auto text-end text-2xs tabular-nums text-muted-foreground max-sm:basis-full">
-              {gt("Up to {count, plural, one {{count} reply} other {{count} replies}}", {
-                count: panelReplyBudget(roster.panelists.length, draft.rounds),
-              })}
+              {gt`Up to ${plural({ count: panelReplyBudget(roster.panelists.length, draft.rounds) }, { one: part`${{ count: panelReplyBudget(roster.panelists.length, draft.rounds) }} reply`, other: part`${{ count: panelReplyBudget(roster.panelists.length, draft.rounds) }} replies` })}`}
             </span>
           </div>
           <div className="[&_[data-slot=textarea]]:max-h-[calc(8lh+var(--spacing)*3-2px)]">
@@ -534,10 +530,10 @@ export function PanelSetupDialog(props: {
               rows={3}
               disabled={pending}
               value={draft.topic}
-              aria-label={gt("Topic")}
+              aria-label={gt`Topic`}
               aria-invalid={tooLong || undefined}
               aria-describedby={tooLong ? topicErrorId : undefined}
-              placeholder={gt("What should they discuss?")}
+              placeholder={gt`What should they discuss?`}
               onChange={(event) => updateDraft({ ...draft, topic: event.target.value })}
               onKeyDown={(event) => {
                 if (
@@ -560,17 +556,17 @@ export function PanelSetupDialog(props: {
         </DialogPanel>
         <DialogFooter>
           <Button variant="ghost" disabled={pending} onClick={dismiss}>
-            {gt("Cancel")}
+            {gt`Cancel`}
           </Button>
           <DisabledButtonHint reason={reason && !pending ? resolve(reason) : null}>
             <Button disabled={pending || reason !== null} onClick={() => void start()}>
               {pending ? (
                 <>
                   <Spinner aria-hidden size="xs" />
-                  {gt("Starting…")}
+                  {gt`Starting…`}
                 </>
               ) : (
-                gt("Start panel")
+                gt`Start panel`
               )}
             </Button>
           </DisabledButtonHint>

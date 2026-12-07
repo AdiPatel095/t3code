@@ -74,13 +74,13 @@ export function PanelControlBar(props: {
     switch (action) {
       case "pause":
       case "pauseNow":
-        return gt("Pause", { $context: "button, pauses the panel discussion" });
+        return gt({ context: "button, pauses the panel discussion" })`Pause`;
       case "resume":
-        return gt("Resume", { $context: "button, resumes the panel discussion" });
+        return gt({ context: "button, resumes the panel discussion" })`Resume`;
       case "stop":
-        return gt("Stop", { $context: "button, stops the panel discussion" });
+        return gt({ context: "button, stops the panel discussion" })`Stop`;
       case "continue":
-        return gt("Continue", { $context: "button, continues the panel discussion" });
+        return gt({ context: "button, continues the panel discussion" })`Continue`;
     }
   }
 
@@ -90,12 +90,12 @@ export function PanelControlBar(props: {
         <Toast
           message={
             failure === "stop"
-              ? gt("Could not stop the panel chat")
+              ? gt`Could not stop the panel chat`
               : failure === "continue"
-                ? gt("Could not continue the panel chat")
+                ? gt`Could not continue the panel chat`
                 : failure === "resume"
-                  ? gt("Could not resume the panel chat")
-                  : gt("Could not pause the panel chat")
+                  ? gt`Could not resume the panel chat`
+                  : gt`Could not pause the panel chat`
           }
           tone="danger"
           onDismiss={() => setFailure(null)}
@@ -125,7 +125,7 @@ export function PanelControlBar(props: {
             label={labelFor(action)}
             accessibilityHint={
               !canOperate
-                ? gt("You don't have permission to run agents in this environment.")
+                ? gt`You don't have permission to run agents in this environment.`
                 : action === "continue" && !archived && panel
                   ? panelContinueTooltip(panel, resolve)
                   : undefined

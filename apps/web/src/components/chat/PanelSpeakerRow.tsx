@@ -16,10 +16,10 @@ export function usePanelSessionReason() {
   const gt = useGT();
   return (reason: OrchestrationV2PanelContextReset) =>
     reason === "resume_failed"
-      ? gt("The earlier session could not be resumed")
+      ? gt`The earlier session could not be resumed`
       : reason === "session_lost"
-        ? gt("The earlier session was lost")
-        : gt("Its settings changed");
+        ? gt`The earlier session was lost`
+        : gt`Its settings changed`;
 }
 
 function SeatBar({ className }: { className?: string }) {
@@ -38,7 +38,7 @@ export function PanelSpeakerRow({ row }: { row: PanelSpeakerTimelineRow }) {
   const sessionReason = usePanelSessionReason();
   const { speaker } = row;
   const codeAgent = speaker.role === "code_agent";
-  const name = codeAgent ? gt("Code agent") : speaker.name;
+  const name = codeAgent ? gt`Code agent` : speaker.name;
   if (row.conclusion !== undefined) {
     return <PanelConclusionHeader row={row} outcome={row.conclusion} />;
   }
@@ -65,15 +65,15 @@ export function PanelSpeakerRow({ row }: { row: PanelSpeakerTimelineRow }) {
       ) : null}
       {codeAgent && speaker.access === "run" ? (
         <Badge variant="outline" size="sm">
-          {gt("run", { $context: "badge, the code agent can run commands" })}
+          {gt({ context: "badge, the code agent can run commands" })`run`}
         </Badge>
       ) : null}
       {row.stance === undefined ? null : (
         <Badge variant="outline" size="sm">
           {row.stance === "agree" ? <CheckIcon aria-hidden /> : <XIcon aria-hidden />}
           {row.stance === "agree"
-            ? gt("Agrees", { $context: "badge, a panelist's final position" })
-            : gt("Disagrees", { $context: "badge, a panelist's final position" })}
+            ? gt({ context: "badge, a panelist's final position" })`Agrees`
+            : gt({ context: "badge, a panelist's final position" })`Disagrees`}
         </Badge>
       )}
       {row.contextReset === undefined ? null : (
@@ -81,7 +81,7 @@ export function PanelSpeakerRow({ row }: { row: PanelSpeakerTimelineRow }) {
           <TooltipTrigger
             render={
               <Badge variant="outline" size="sm">
-                {gt("New session")}
+                {gt`New session`}
               </Badge>
             }
           />
@@ -93,7 +93,7 @@ export function PanelSpeakerRow({ row }: { row: PanelSpeakerTimelineRow }) {
       )}
       <span className="ms-auto shrink-0 text-2xs tabular-nums text-muted-foreground">
         {row.live
-          ? gt("replying…", { $context: "a panel participant is writing its reply" })
+          ? gt({ context: "a panel participant is writing its reply" })`replying…`
           : row.durationMs === undefined
             ? null
             : formatDuration(row.durationMs, resolve)}
@@ -112,15 +112,15 @@ function PanelConclusionHeader({
 }) {
   const gt = useGT();
   const agreed = outcome.everyone
-    ? gt("Everyone agreed")
-    : gt("{agreed} of {total} agreed", { agreed: outcome.agreed, total: outcome.total });
+    ? gt`Everyone agreed`
+    : gt`${{ agreed: outcome.agreed }} of ${{ total: outcome.total }} agreed`;
   return (
     <div
       className="mt-3 rounded-t-lg border border-b-0 border-border bg-muted/40 px-3 pt-3 pb-1"
       style={panelSeatStyle(row.seat)}
     >
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-        <h3 className="text-sm font-medium">{gt("Conclusion")}</h3>
+        <h3 className="text-sm font-medium">{gt`Conclusion`}</h3>
         <span className="ms-auto flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
           {outcome.everyone ? (
             <CheckIcon aria-hidden className="size-3.5 shrink-0" />
@@ -130,10 +130,7 @@ function PanelConclusionHeader({
           <span className="min-w-0">
             {outcome.satOut.length === 0
               ? agreed
-              : gt("{agreed} · {names} sat out", {
-                  agreed,
-                  names: outcome.satOut.join(", "),
-                })}
+              : gt`${{ agreed }} · ${{ names: outcome.satOut.join(", ") }} sat out`}
           </span>
         </span>
       </div>
@@ -141,8 +138,8 @@ function PanelConclusionHeader({
         <PanelAvatar participant={row.speaker} size="sm" />
         <span className="min-w-0 truncate">
           {row.live
-            ? gt("{name} is writing the conclusion…", { name: row.speaker.name })
-            : gt("written by {name}", { name: row.speaker.name })}
+            ? gt`${{ name: row.speaker.name }} is writing the conclusion…`
+            : gt`written by ${{ name: row.speaker.name }}`}
         </span>
       </div>
     </div>

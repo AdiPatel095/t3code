@@ -40,10 +40,10 @@ export function ThreadPanelChatsRow(props: {
                 accessibilityRole="button"
                 accessibilityLabel={
                   running
-                    ? gt("Open panel chat {title}, running", { title })
+                    ? gt`Open panel chat ${{ title }}, running`
                     : paused
-                      ? gt("Open panel chat {title}, paused", { title })
-                      : gt("Open panel chat {title}", { title })
+                      ? gt`Open panel chat ${{ title }}, paused`
+                      : gt`Open panel chat ${{ title }}`
                 }
                 className="max-w-48 flex-row items-center gap-1.5 rounded-full bg-subtle px-2.5 py-1"
                 onPress={() =>

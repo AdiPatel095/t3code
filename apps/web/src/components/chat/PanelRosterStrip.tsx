@@ -5,7 +5,7 @@ import type {
   ScopedThreadRef,
 } from "@t3tools/contracts";
 import { panelRoster, type PanelRosterChip } from "@t3tools/client-runtime/panel-chat";
-import { useGT } from "gt-react";
+import { useGT, plural, part } from "gt-react";
 import { CheckIcon, MinusIcon, TriangleAlertIcon } from "lucide-react";
 import { Fragment, useState } from "react";
 
@@ -20,12 +20,12 @@ function useBenchReason() {
   const gt = useGT();
   return (reason: OrchestrationV2PanelBenchReason) =>
     reason === "limited"
-      ? gt("out of quota")
+      ? gt`out of quota`
       : reason === "unavailable"
-        ? gt("unavailable", { $context: "panel participant state" })
+        ? gt({ context: "panel participant state" })`unavailable`
         : reason === "timed_out"
-          ? gt("timed out", { $context: "panel participant state" })
-          : gt("failed", { $context: "panel participant state" });
+          ? gt({ context: "panel participant state" })`timed out`
+          : gt({ context: "panel participant state" })`failed`;
 }
 
 function useChipLabels() {
@@ -33,33 +33,33 @@ function useChipLabels() {
   const benchReason = useBenchReason();
   return {
     name: (chip: PanelRosterChip) =>
-      chip.participant.role === "code_agent" ? gt("Code agent") : chip.participant.name,
+      chip.participant.role === "code_agent" ? gt`Code agent` : chip.participant.name,
     activity: (chip: PanelRosterChip) =>
       chip.activity === "running"
-        ? gt("running", { $context: "the code agent is running commands" })
+        ? gt({ context: "the code agent is running commands" })`running`
         : chip.activity === "looking_up"
-          ? gt("looking it up")
-          : gt("replying", { $context: "a panel participant is writing its reply" }),
+          ? gt`looking it up`
+          : gt({ context: "a panel participant is writing its reply" })`replying`,
     state: (chip: PanelRosterChip): string => {
       switch (chip.state) {
         case "speaking":
           return chip.activity === "running"
-            ? gt("running", { $context: "the code agent is running commands" })
+            ? gt({ context: "the code agent is running commands" })`running`
             : chip.activity === "looking_up"
-              ? gt("looking it up")
-              : gt("replying", { $context: "a panel participant is writing its reply" });
+              ? gt`looking it up`
+              : gt({ context: "a panel participant is writing its reply" })`replying`;
         case "next":
-          return gt("next", { $context: "panel participant state, speaks next" });
+          return gt({ context: "panel participant state, speaks next" })`next`;
         case "replied":
-          return gt("replied this round");
+          return gt`replied this round`;
         case "passed":
-          return gt("passed this round");
+          return gt`passed this round`;
         case "benched":
           return chip.bench === undefined
-            ? gt("sitting out")
-            : gt("sitting out: {reason}", { reason: benchReason(chip.bench.reason) });
+            ? gt`sitting out`
+            : gt`sitting out: ${{ reason: benchReason(chip.bench.reason) }}`;
         case "waiting":
-          return gt("waiting", { $context: "panel participant state" });
+          return gt({ context: "panel participant state" })`waiting`;
       }
     },
   };
@@ -75,9 +75,9 @@ function RosterChip({ chip }: { chip: PanelRosterChip }) {
   const effort = participant.effort;
   const ariaLabel = [
     name,
-    effort ? gt("{effort} effort", { effort }) : null,
+    effort ? gt`${{ effort }} effort` : null,
     labels.state(chip),
-    chip.writesConclusion ? gt("writes the conclusion") : null,
+    chip.writesConclusion ? gt`writes the conclusion` : null,
   ]
     .filter((part) => part !== null)
     .join(", ");
@@ -115,7 +115,7 @@ function RosterChip({ chip }: { chip: PanelRosterChip }) {
             )}
           >
             {participant.role === "code_agent" && participant.access === "run"
-              ? gt("Code · run")
+              ? gt`Code · run`
               : name}
           </span>
           {effort ? (
@@ -166,16 +166,14 @@ function RosterChip({ chip }: { chip: PanelRosterChip }) {
             </p>
             {chip.session === undefined ? null : chip.session.kind === "same" ? (
               <p>
-                {gt("Same session, {count, plural, one {{count} turn} other {{count} turns}}", {
-                  count: chip.session.turns,
-                })}
+                {gt`Same session, ${plural({ count: chip.session.turns }, { one: part`${{ count: chip.session.turns }} turn`, other: part`${{ count: chip.session.turns }} turns` })}`}
               </p>
             ) : (
               <div>
                 <p>
                   {chip.session.round > 0
-                    ? gt("New session since round {round}", { round: chip.session.round })
-                    : gt("New session")}
+                    ? gt`New session since round ${{ round: chip.session.round }}`
+                    : gt`New session`}
                 </p>
                 <p className="text-muted-foreground">{sessionReason(chip.session.reason)}</p>
               </div>
@@ -183,20 +181,20 @@ function RosterChip({ chip }: { chip: PanelRosterChip }) {
             {participant.role === "code_agent" ? (
               <p className="text-muted-foreground">
                 {participant.access === "run"
-                  ? gt("Can run commands. Project files stay read-only.")
-                  : gt("Reads this project's code when asked")}
+                  ? gt`Can run commands. Project files stay read-only.`
+                  : gt`Reads this project's code when asked`}
               </p>
             ) : null}
             {chip.writesConclusion ? (
-              <p className="text-muted-foreground">{gt("Writes the conclusion")}</p>
+              <p className="text-muted-foreground">{gt`Writes the conclusion`}</p>
             ) : null}
             {chip.bench === undefined ? null : (
               <div className="text-destructive-foreground">
-                <p>{gt("Sitting out: {reason}", { reason: benchReason(chip.bench.reason) })}</p>
+                <p>{gt`Sitting out: ${{ reason: benchReason(chip.bench.reason) }}`}</p>
                 {chip.bench.detail ? (
                   <p className="break-words text-muted-foreground">{chip.bench.detail}</p>
                 ) : null}
-                <p className="text-muted-foreground">{gt("Tried again on the next run")}</p>
+                <p className="text-muted-foreground">{gt`Tried again on the next run`}</p>
               </div>
             )}
           </div>
@@ -229,7 +227,7 @@ export function PanelRosterStrip({
     <div className="@container flex shrink-0 items-center gap-1.5 border-b border-border px-2 py-1.5">
       <div
         role="list"
-        aria-label={gt("Participants")}
+        aria-label={gt`Participants`}
         className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto [scrollbar-width:none]"
       >
         {chips.map((chip, index) => (
@@ -242,7 +240,7 @@ export function PanelRosterStrip({
         ))}
       </div>
       <Button variant="ghost" size="xs" onClick={() => setTopicOpen(true)}>
-        {gt("Topic", { $context: "button, opens the panel's topic" })}
+        {gt({ context: "button, opens the panel's topic" })`Topic`}
       </Button>
       {topicOpen ? (
         <PanelTopicDialog

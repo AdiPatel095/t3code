@@ -63,12 +63,12 @@ export function usePanelControl() {
         type: "error",
         title:
           action === "stop"
-            ? gt("Could not stop the panel chat")
+            ? gt`Could not stop the panel chat`
             : action === "continue"
-              ? gt("Could not continue the panel chat")
+              ? gt`Could not continue the panel chat`
               : action === "resume"
-                ? gt("Could not resume the panel chat")
-                : gt("Could not pause the panel chat"),
+                ? gt`Could not resume the panel chat`
+                : gt`Could not pause the panel chat`,
         ...(error instanceof Error ? { description: error.message } : {}),
       });
     }
@@ -103,23 +103,23 @@ export function PanelStatusBar({
   const paused = status.key === "paused";
 
   function tooltipFor(action: PanelControlAction): string | null {
-    if (!canOperate) return gt("You don't have permission to run agents in this environment.");
+    if (!canOperate) return gt`You don't have permission to run agents in this environment.`;
     if (archived) return null;
     switch (action) {
       case "pause":
-        return gt("Pauses after this reply.");
+        return gt`Pauses after this reply.`;
       case "pauseNow":
         return name
-          ? gt("Stops {name} now. They go again when you resume.", { name })
-          : gt("Stops the current speaker now. They go again when you resume.");
+          ? gt`Stops ${{ name }} now. They go again when you resume.`
+          : gt`Stops the current speaker now. They go again when you resume.`;
       case "resume":
         return !paused
-          ? gt("Keeps going without pausing.")
+          ? gt`Keeps going without pausing.`
           : name && typeof round === "number" && round > 0
-            ? gt("Continues round {round} with {name}.", { round, name })
-            : gt("Continues where the panel paused.");
+            ? gt`Continues round ${{ round }} with ${{ name }}.`
+            : gt`Continues where the panel paused.`;
       case "stop":
-        return gt("Ends this run. The rounds left are dropped.");
+        return gt`Ends this run. The rounds left are dropped.`;
       case "continue":
         return panelContinueTooltip(panel, messages);
     }
@@ -128,15 +128,15 @@ export function PanelStatusBar({
   function labelFor(action: PanelControlAction): string {
     switch (action) {
       case "pause":
-        return gt("Pause", { $context: "button, pauses the panel discussion" });
+        return gt({ context: "button, pauses the panel discussion" })`Pause`;
       case "pauseNow":
-        return gt("Pause now", { $context: "button, stops the current speaker and pauses" });
+        return gt({ context: "button, stops the current speaker and pauses" })`Pause now`;
       case "resume":
-        return gt("Resume", { $context: "button, resumes the panel discussion" });
+        return gt({ context: "button, resumes the panel discussion" })`Resume`;
       case "stop":
-        return gt("Stop", { $context: "button, stops the panel discussion" });
+        return gt({ context: "button, stops the panel discussion" })`Stop`;
       case "continue":
-        return gt("Continue", { $context: "button, continues the panel discussion" });
+        return gt({ context: "button, continues the panel discussion" })`Continue`;
     }
   }
 
