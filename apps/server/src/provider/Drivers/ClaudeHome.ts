@@ -1,4 +1,9 @@
-import type { ClaudeSettings, ProviderInstanceEnvironment } from "@t3tools/contracts";
+import {
+  type ClaudeSettings,
+  type ProviderInstanceEnvironment,
+  ProviderDriverKind,
+} from "@t3tools/contracts";
+import { normalizeModelSlug } from "@t3tools/shared/model";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -10,6 +15,16 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import { parseGitfileTarget } from "../../project/worktreeContainer.ts";
 import { readClaudeSettingsEnv } from "./ClaudeSkills.ts";
+
+const CLAUDE = ProviderDriverKind.make("claudeAgent");
+const CLAUDE_MODEL_ENV = [
+  "ANTHROPIC_MODEL",
+  "ANTHROPIC_DEFAULT_OPUS_MODEL",
+  "ANTHROPIC_DEFAULT_SONNET_MODEL",
+  "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+  "ANTHROPIC_SMALL_FAST_MODEL",
+  "CLAUDE_CODE_SUBAGENT_MODEL",
+];
 
 const quotePath = Schema.encodeSync(Schema.fromJsonString(Schema.String));
 
@@ -83,6 +98,13 @@ export const mergeClaudeProcessEnvironment = Effect.fn("mergeClaudeProcessEnviro
   const environment = yield* mergeProviderInstanceEnvironment(instanceEnvironment, baseEnvironment);
   // A turned-off Claude never runs, so its settings stay unread.
   if (!config.enabled) return environment;
+  // Claude Code resolves native helpers independently of the SDK's main model.
+  for (const key of CLAUDE_MODEL_ENV) {
+    const model = environment[key];
+    if (!model) continue;
+    const normalized = normalizeModelSlug(model, CLAUDE);
+    if (normalized) environment[key] = normalized;
+  }
   const settingsEntrypoint = (yield* readClaudeSettingsEnv(config, undefined, environment))
     .CLAUDE_CODE_ENTRYPOINT;
   return settingsEntrypoint

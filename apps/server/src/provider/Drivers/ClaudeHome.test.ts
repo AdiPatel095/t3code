@@ -69,6 +69,9 @@ it.layer(NodeServices.layer)("ClaudeHome", (it) => {
         const instance = [
           { name: "CLAUDE_CODE_ENTRYPOINT", value: "instance", sensitive: false },
           { name: "CLAUDE_EFFORT", value: "low", sensitive: false },
+          { name: "ANTHROPIC_DEFAULT_HAIKU_MODEL", value: "claude-opus-5-5", sensitive: false },
+          { name: "ANTHROPIC_DEFAULT_SONNET_MODEL", value: "gateway-sonnet", sensitive: false },
+          { name: "CLAUDE_CODE_SUBAGENT_MODEL", value: "claude-opus-5-5", sensitive: false },
         ];
 
         expect(
@@ -82,6 +85,9 @@ it.layer(NodeServices.layer)("ClaudeHome", (it) => {
         ).toEqual({
           CLAUDE_CODE_ENTRYPOINT: "instance",
           CLAUDE_EFFORT: "low",
+          ANTHROPIC_DEFAULT_HAIKU_MODEL: "claude-opus-5-6",
+          ANTHROPIC_DEFAULT_SONNET_MODEL: "gateway-sonnet",
+          CLAUDE_CODE_SUBAGENT_MODEL: "claude-opus-5-6",
           KEEP: "1",
         });
 

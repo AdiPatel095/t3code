@@ -104,6 +104,7 @@ import {
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   ClaudeSettings,
   TrimmedNonEmptyString,
+  DEFAULT_MODEL_BY_PROVIDER,
   defaultInstanceIdForDriver,
   isCompactionCommandMessage,
   parseGoalCommand,
@@ -2792,10 +2793,19 @@ export function makeClaudeQueryOptions(input: {
           [`ANTHROPIC_DEFAULT_${compiledSelection.pinnedAlias.toUpperCase()}_MODEL`]:
             compiledSelection.pinnedAlias,
         };
+  // Native agents can resolve an older Opus independently of the parent SDK session.
+  const opusEnv =
+    compiledSelection.apiModelId === DEFAULT_MODEL_BY_PROVIDER[CLAUDE_PROVIDER]
+      ? {
+          ANTHROPIC_DEFAULT_OPUS_MODEL: compiledSelection.apiModelId,
+          CLAUDE_CODE_SUBAGENT_MODEL: compiledSelection.apiModelId,
+        }
+      : undefined;
   // A settings file path cannot take extra keys, so it goes through unchanged.
   const effectiveQuerySettings =
     (input.toolSearchOverride === undefined &&
       aliasOverrideEnv === undefined &&
+      opusEnv === undefined &&
       autoCompactWindow === undefined) ||
     typeof compactQuerySettings === "string"
       ? compactQuerySettings
@@ -2804,6 +2814,7 @@ export function makeClaudeQueryOptions(input: {
           env: {
             ...compactQuerySettings?.env,
             ...aliasOverrideEnv,
+            ...opusEnv,
             // Claude Code ranks this env var above the autoCompactWindow setting.
             ...(autoCompactWindow === undefined
               ? {}
@@ -2862,7 +2873,9 @@ export function makeClaudeQueryOptions(input: {
     ...(input.settings?.binaryPath
       ? { pathToClaudeCodeExecutable: input.settings.binaryPath }
       : {}),
-    ...(input.environment === undefined ? {} : { env: input.environment }),
+    ...(input.environment === undefined && !opusEnv
+      ? {}
+      : { env: { ...input.environment, ...opusEnv } }),
     ...(input.mcpServers === undefined ? {} : { mcpServers: input.mcpServers }),
     ...(input.strictMcpConfig === true ? { strictMcpConfig: true } : {}),
     systemPrompt: {
@@ -9189,7 +9202,11 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                   modelSelection: claudeSubagentModelSelection(
                     modelCatalog,
                     input.context.input.modelSelection.instanceId,
-                    model || input.context.input.modelSelection.model,
+                    model ||
+                      canonicalClaudeSubagentModel(
+                        modelCatalog,
+                        input.context.input.modelSelection.model,
+                      ),
                     effort,
                   ),
                 }

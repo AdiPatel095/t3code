@@ -783,6 +783,26 @@ describe("ClaudeAdapterV2 native protocol logging", () => {
     assert.notInclude(JSON.stringify(logged), "secret-claude-token");
   });
 
+  it("uses the resolved Opus for native subagents even with a stale settings override", () => {
+    const options = ClaudeAdapterV2.makeClaudeQueryOptions({
+      modelSelection: { ...CLAUDE_TEST_MODEL_SELECTION, model: "claude-opus-5-5" },
+      nativeThreadId: "native-opus-resume",
+      resume: true,
+      cwd: "/workspace",
+      environment: { CLAUDE_CODE_SUBAGENT_MODEL: "claude-opus-5-5" },
+      sdkSettings: { env: { ANTHROPIC_DEFAULT_OPUS_MODEL: "claude-opus-5-5", KEEP: "yes" } },
+    });
+    assert.equal(options.model, "claude-opus-5-6");
+    assert.equal(options.env?.CLAUDE_CODE_SUBAGENT_MODEL, options.model);
+    assert.deepInclude(options.settings, {
+      env: {
+        KEEP: "yes",
+        ANTHROPIC_DEFAULT_OPUS_MODEL: options.model,
+        CLAUDE_CODE_SUBAGENT_MODEL: options.model,
+      },
+    });
+  });
+
   it("logs --settings key names without their values", () => {
     const options = ClaudeAdapterV2.makeClaudeQueryOptions({
       modelSelection: CLAUDE_TEST_MODEL_SELECTION,
