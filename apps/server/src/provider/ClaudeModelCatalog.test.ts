@@ -306,7 +306,36 @@ describe("Claude model catalog", () => {
     );
   });
 
-  // Rows Claude Code 2.1.310 reports from initialization for each configuration.
+  it("redirects saved Opus 5.5 selections without advertising them again on refresh", () => {
+    const catalog = catalogFromManifest({
+      version: 1,
+      currentModels: {},
+      providers: {
+        claudeAgent: {
+          profiles: {},
+          models: ["claude-opus-5-6", "claude-opus-5-5"].map((slug) => ({
+            slug,
+            name: slug,
+            status: "current",
+          })),
+        },
+      },
+    });
+    assert.deepStrictEqual(
+      catalog.models.map(({ model }) => model.slug),
+      ["claude-opus-5-6"],
+    );
+    assert.strictEqual(resolveClaudeModelSlug(catalog, "claude-opus-5-5"), "claude-opus-5-6");
+    assert.deepStrictEqual(
+      claudeReportedModels(
+        catalog,
+        [],
+        [{ value: "claude-opus-5-5", displayName: "Opus 5.5", description: "" }],
+      ).models,
+      [],
+    );
+  });
+
   it("sends the model id Claude Code reports when it serves a catalog model under another id", () => {
     const apiModel = (
       catalog: ClaudeModelCatalog,
@@ -321,15 +350,15 @@ describe("Claude model catalog", () => {
 
     // Bedrock with ANTHROPIC_DEFAULT_*_MODEL and an availableModels allowlist of their ids.
     const configuredBedrock = withClaudeCodeModelRoutes(BUNDLED_CLAUDE_MODEL_CATALOG, [
-      { value: "default", resolvedModel: "global.anthropic.claude-opus-5-5" },
+      { value: "default", resolvedModel: "global.anthropic.claude-opus-5-6" },
       { value: "sonnet", resolvedModel: "global.anthropic.claude-sonnet-5-5[1m]" },
-      { value: "opus", resolvedModel: "global.anthropic.claude-opus-5-5" },
+      { value: "opus", resolvedModel: "global.anthropic.claude-opus-5-6" },
       { value: "haiku", resolvedModel: "global.anthropic.claude-haiku-5-5" },
     ]);
     assert.strictEqual(apiModel(configuredBedrock, "claude-haiku-5-5"), "haiku");
     assert.strictEqual(apiModel(configuredBedrock, "haiku-5.5"), "haiku");
     assert.strictEqual(apiModel(configuredBedrock, "claude-sonnet-5-5"), "sonnet");
-    assert.strictEqual(apiModel(configuredBedrock, "claude-opus-5-5"), "opus");
+    assert.strictEqual(apiModel(configuredBedrock, "claude-opus-5-6"), "opus");
     assert.strictEqual(apiModel(configuredBedrock, "claude-opus-5"), "claude-opus-5");
 
     // Bedrock with no model settings: Claude Code's `haiku` is Haiku 4.5 there.
@@ -357,8 +386,8 @@ describe("Claude model catalog", () => {
 
     // First-party ids already are what Claude Code runs, even when an alias points elsewhere.
     const firstParty = withClaudeCodeModelRoutes(BUNDLED_CLAUDE_MODEL_CATALOG, [
-      { value: "default", resolvedModel: "claude-opus-5-5" },
-      { value: "opus", resolvedModel: "claude-opus-5-5" },
+      { value: "default", resolvedModel: "claude-opus-5-6" },
+      { value: "opus", resolvedModel: "claude-opus-5-6" },
       { value: "claude-fable-5-1[1m]", resolvedModel: "claude-fable-5-1[1m]" },
       { value: "haiku", resolvedModel: "claude-haiku-4-5-20251001" },
     ]);

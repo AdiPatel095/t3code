@@ -1,5 +1,6 @@
 import {
   type CustomModelSetting,
+  MODEL_SLUG_ALIASES_BY_PROVIDER,
   type ModelCapabilities,
   type ModelSelection,
   ProviderDriverKind,
@@ -45,14 +46,26 @@ function tryResolveClaudeModelCatalog(
 ): ClaudeModelCatalog | null {
   if (!resolved) return null;
 
+  // Remote manifests can still list retired models. Keep their IDs as aliases for saved turns.
+  const redirects = Object.entries(MODEL_SLUG_ALIASES_BY_PROVIDER[CLAUDE] ?? {}).filter(
+    ([, target]) => resolved.models.some((entry) => entry.slug === target),
+  );
   const models: Array<ClaudeCatalogModel> = [];
   for (const entry of resolved.models) {
+    if (redirects.some(([slug]) => slug === entry.slug)) continue;
     const profile = decodeClaudeProfileAdapter(entry.profileAdapter ?? {});
     const adapter = decodeClaudeModelAdapter(entry.adapter ?? {});
     if (Option.isNone(profile) || Option.isNone(adapter)) return null;
     const model = ModelCatalog.catalogServerModel(resolved, entry);
+    const aliases = redirects.filter(([, target]) => target === model.slug).map(([slug]) => slug);
     models.push({
-      model: { ...model, capabilities: withUltracodeToggle(model.capabilities) },
+      model: {
+        ...model,
+        ...(aliases.length
+          ? { aliases: [...new Set([...(model.aliases ?? []), ...aliases])] }
+          : {}),
+        capabilities: withUltracodeToggle(model.capabilities),
+      },
       runtime: profile.value.claudeCode ?? {},
       compatibility: adapter.value.claudeCode ?? {},
     });
@@ -281,6 +294,8 @@ export function withClaudeCodeModelRoutes(
     if (firstPartyModel === wireModel) continue;
     const entry = resolveClaudeCatalogModel(catalog, firstPartyModel);
     if (!entry || apiModels.has(entry.model.slug)) continue;
+    // A backend route for a retired model cannot serve its replacement.
+    if (Object.hasOwn(MODEL_SLUG_ALIASES_BY_PROVIDER[CLAUDE] ?? {}, firstPartyModel)) continue;
     apiModels.set(entry.model.slug, stripClaudeContextWindowSuffix(reported.value));
   }
   if (apiModels.size === 0) return catalog;
@@ -441,8 +456,8 @@ const CLAUDE_CODE_FAMILY_ALIASES: ReadonlySet<string> = new Set([
 /**
  * Names the model a `modelSettings` key caps the way Claude Code does, which is narrower than the
  * catalog's aliases: only a family alias (optionally `[1m]`) resolves as an alias, and any other key
- * names the most specific model id it contains, so `claude-opus-5-5-20260101` and Bedrock ids match
- * while `claude-opus-5.5` matches nothing.
+ * names the most specific model id it contains, so `claude-opus-5-6-20260101` and Bedrock ids match
+ * while `claude-opus-5.6` matches nothing.
  */
 function resolveClaudeModelSettingsKey(
   catalog: ClaudeModelCatalog,
