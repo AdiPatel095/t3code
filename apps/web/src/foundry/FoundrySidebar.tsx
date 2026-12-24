@@ -66,9 +66,9 @@ function Summary({ environmentId }: { environmentId: EnvironmentId }) {
   return (
     <section
       aria-labelledby="sidebar-foundry"
-      className="@container mx-(--sidebar-content-inset) flex max-h-[min(19rem,max(8.125rem,100dvh-20rem))] shrink-0 flex-col border-t border-sidebar-border py-1 text-xs text-sidebar-foreground tabular-nums [@media(max-height:28rem)]:max-h-21 [@media(max-height:28rem)]:py-0"
+      className="@container mx-(--sidebar-content-inset) flex max-h-[min(19rem,max(8.5rem,100dvh-20rem))] shrink-0 flex-col border-t border-sidebar-border py-2 text-xs text-sidebar-foreground tabular-nums [--foundry-inset:0.875rem] [--foundry-row:1.75rem] [@media(28rem<height<=40rem)]:py-1 [@media(28rem<height<=40rem)]:[--foundry-row:1.5rem] [@media(max-height:28rem)]:max-h-21 [@media(max-height:28rem)]:py-0 [@media(max-height:28rem)]:[--foundry-row:1.25rem]"
     >
-      <div className="flex h-6 shrink-0 items-center gap-2 px-2.5 font-medium [@media(max-height:28rem)]:sr-only">
+      <div className="flex h-(--foundry-row) shrink-0 items-center gap-2 px-(--foundry-inset) text-sm font-medium @max-[18rem]:px-1.5 [@media(max-height:28rem)]:sr-only">
         {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product name */}
         <span id="sidebar-foundry">Foundry</span>
         {notice ? (
@@ -103,7 +103,7 @@ function Summary({ environmentId }: { environmentId: EnvironmentId }) {
 }
 
 const row =
-  "grid h-6 w-full [@media(max-height:28rem)]:h-5 grid-cols-[minmax(0,1fr)_17%_14%_21%] items-center gap-x-1 px-2.5 text-end whitespace-nowrap @max-[18rem]:grid-cols-[minmax(0,1fr)_1.875rem_2rem_2.875rem] @max-[18rem]:gap-x-0.5 @max-[18rem]:px-1 @max-[18rem]:text-2xs";
+  "grid h-(--foundry-row) w-full grid-cols-[minmax(0,1fr)_16%_13%_20%] items-center gap-x-2 px-(--foundry-inset) text-end whitespace-nowrap @max-[18rem]:grid-cols-[minmax(0,1fr)_1.875rem_2rem_2.875rem] @max-[18rem]:gap-x-0.5 @max-[18rem]:px-1.5 @max-[18rem]:text-2xs";
 
 function useOpenUsage(metric: Metric) {
   const navigate = useNavigate();
@@ -155,7 +155,7 @@ function SummaryGroup(props: {
 }) {
   const open = useOpenUsage(props.metric);
   return (
-    <div className="flex min-h-12 flex-col [@media(max-height:28rem)]:min-h-10">
+    <div className="flex min-h-[calc(2*var(--foundry-row))] flex-col last:mt-2.5 [@media(28rem<height<=40rem)]:last:mt-1 [@media(max-height:28rem)]:last:mt-0">
       <button
         type="button"
         onClick={open}
@@ -165,7 +165,7 @@ function SummaryGroup(props: {
           "shrink-0 cursor-pointer rounded-md text-2xs text-sidebar-muted-foreground hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
         )}
       >
-        <span className="flex min-w-0 items-center gap-1 text-xs font-medium @max-[18rem]:text-2xs">
+        <span className="flex min-w-0 items-center gap-1 text-xs font-medium text-sidebar-foreground @max-[18rem]:text-2xs">
           <span className="truncate">{props.label}</span>
           <ChevronRightIcon aria-hidden className="size-3 shrink-0 @max-[14rem]:hidden" />
         </span>
@@ -182,9 +182,11 @@ function SummaryGroup(props: {
           </span>
         ))}
       </button>
-      <div className="min-h-0 overflow-y-auto overscroll-contain [scrollbar-width:thin]">
+      <div className="min-h-0 overflow-y-auto overscroll-contain [scrollbar-width:none]">
         {typeof props.children === "string" ? (
-          <span className="block h-6 px-2.5 text-sidebar-muted-foreground">{props.children}</span>
+          <span className="flex h-(--foundry-row) items-center px-(--foundry-inset) text-sidebar-muted-foreground @max-[18rem]:px-1.5">
+            {props.children}
+          </span>
         ) : (
           props.children
         )}
