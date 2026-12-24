@@ -22755,5 +22755,58 @@
   "1cc79050d4344c88": "{status, select, inProgress {Leder en diskussionschatt} completed {Ledde en diskussionschatt} failed {Det gick inte att leda en diskussionschatt} declined {Nekade att leda en diskussionschatt} stopped {Avbröt ledningen av en diskussionschatt} other {Leder en diskussionschatt}}",
   "c2470cc147d1cd30": "{status, select, inProgress {Startar en diskussionschatt} completed {Startade en diskussionschatt} failed {Det gick inte att starta en diskussionschatt} declined {Nekade att starta en diskussionschatt} stopped {Avbröt starten av en diskussionschatt} other {Startar en diskussionschatt}}",
   "a7f4fb9876294fbc": "{status, select, inProgress {Skickar ett meddelande till en diskussionschatt} completed {Skickade ett meddelande till en diskussionschatt} failed {Det gick inte att skicka ett meddelande till en diskussionschatt} declined {Nekade att skicka ett meddelande till en diskussionschatt} stopped {Avbröt sändningen av ett meddelande till en diskussionschatt} other {Skickar ett meddelande till en diskussionschatt}}",
-  "2e3e9163cd6d317b": "{status, select, inProgress {Fortsätter en diskussionschatt} completed {Fortsatte en diskussionschatt} failed {Det gick inte att fortsätta en diskussionschatt} declined {Nekade att fortsätta en diskussionschatt} stopped {Avbröt fortsättningen av en diskussionschatt} other {Fortsätter en diskussionschatt}}"
+  "2e3e9163cd6d317b": "{status, select, inProgress {Fortsätter en diskussionschatt} completed {Fortsatte en diskussionschatt} failed {Det gick inte att fortsätta en diskussionschatt} declined {Nekade att fortsätta en diskussionschatt} stopped {Avbröt fortsättningen av en diskussionschatt} other {Fortsätter en diskussionschatt}}",
+  "e3e888dc3c265898": "Kontoproxyn svarar inte",
+  "39524717fe246ea4": "Chattar som använder kontona kan misslyckas.",
+  "82ec5844a645f920": "Inga data",
+  "50ed2e046563f5ad": "Inga gränser rapporterade",
+  "0252bf89fc49c890": "Av",
+  "cb81967c0bc36f12": "Inloggning krävs",
+  "9a8534c8e2ca9b28": "Begränsad",
+  "5553c5d7424624d2": [["model"], " begränsad"],
+  "193b36f0ba9ac98d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " modell begränsad"],
+        "other": [["count"], " modeller begränsade"]
+      }
+    ]
+  ],
+  "03c7fc2741a0c5c9": "Väntar på nya siffror",
+  "145f090a28feb37b": ["Återställs ", ["time"], ", om ", ["duration"]],
+  "51a78111f9b7e7e4": ["Senast sedd: ", ["time"]],
+  "796f172fbda522f1": ["Igång i ", ["duration"]],
+  "8633e04adfe253d7": "Mycket varm",
+  "dc0465e33168298d": "Varm",
+  "0cf5973b5bc833de": "Processor",
+  "e6b02a32a5a3ff17": [["used"], " av ", ["total"], " kärnor"],
+  "048e3f57190ed76a": [["used"], " av ", ["total"], " GB"],
+  "84b0644bf021f5a1": "Grafik",
+  "7bae4f613dcbd51c": "Behöver startas om",
+  "b404c8b19cf25b21": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " vilande projekt"],
+        "other": [["count"], " vilande projekt"]
+      }
+    ]
+  ],
+  "d9453c08b46caa92": "T3 Code-appen",
+  "2cccc78d64e523e8": "Allt annat",
+  "c05504dd7359189a": [["cores"], " kärnor"],
+  "37666f923f5c0a7b": ["Per ", ["time"]],
+  "7ff58a054b8e5158": "Foundry svarar inte",
+  "5ec34fec3de24dd5": "Kontrollera att det körs på Macen.",
+  "f56c3c8063f24b53": "Det går inte att läsa Foundrys siffror",
+  "ca4c9a2f87404e30": "Datorer",
+  "aaed7473fa27f4f7": "Period",
+  "f5fbdebd9d0cfc73": "Kvar",
+  "070eb7485f679cb5": "Återställs",
+  "a2e6b6c07f827b70": "RAM",
+  "fce13be3a5d09dba": "Temp.",
+  "b2b1d2fb11481e7d": "GPU"
 }

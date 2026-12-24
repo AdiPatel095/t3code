@@ -24371,5 +24371,62 @@
       }
     ]
   ],
-  "4ffc7bec32e0b867": ["Elementy nawigacji: włączone ", ["enabled"], " z ", ["total"]]
+  "4ffc7bec32e0b867": ["Elementy nawigacji: włączone ", ["enabled"], " z ", ["total"]],
+  "e3e888dc3c265898": "Proxy kont nie odpowiada",
+  "39524717fe246ea4": "Czaty korzystające z tych kont mogą się nie powieść.",
+  "82ec5844a645f920": "Brak danych",
+  "50ed2e046563f5ad": "Nie zgłoszono limitów",
+  "0252bf89fc49c890": "Wyłączone",
+  "cb81967c0bc36f12": "Wymagane logowanie",
+  "9a8534c8e2ca9b28": "Ograniczone",
+  "5553c5d7424624d2": [["model"], ": limit"],
+  "193b36f0ba9ac98d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Ograniczony ", ["count"], " model"],
+        "few": ["Ograniczone ", ["count"], " modele"],
+        "many": ["Ograniczonych ", ["count"], " modeli"],
+        "other": ["Ograniczone ", ["count"], " modelu"]
+      }
+    ]
+  ],
+  "03c7fc2741a0c5c9": "Oczekiwanie na nowe dane",
+  "145f090a28feb37b": ["Reset ", ["time"], ", za ", ["duration"]],
+  "51a78111f9b7e7e4": ["Ostatnio widziano: ", ["time"]],
+  "796f172fbda522f1": ["Działa ", ["duration"]],
+  "8633e04adfe253d7": "Bardzo gorąco",
+  "dc0465e33168298d": "Gorąco",
+  "0cf5973b5bc833de": "Procesor",
+  "e6b02a32a5a3ff17": [["used"], " z ", ["total"], " rdzeni"],
+  "048e3f57190ed76a": [["used"], " z ", ["total"], " GB"],
+  "84b0644bf021f5a1": "Grafika",
+  "7bae4f613dcbd51c": "Wymaga restartu",
+  "b404c8b19cf25b21": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " bezczynny projekt"],
+        "few": [["count"], " bezczynne projekty"],
+        "many": [["count"], " bezczynnych projektów"],
+        "other": [["count"], " bezczynnego projektu"]
+      }
+    ]
+  ],
+  "d9453c08b46caa92": "Aplikacja T3 Code",
+  "2cccc78d64e523e8": "Wszystko inne",
+  "c05504dd7359189a": [["cores"], " rdzenia"],
+  "37666f923f5c0a7b": ["Według stanu na ", ["time"]],
+  "7ff58a054b8e5158": "Foundry nie odpowiada",
+  "5ec34fec3de24dd5": "Sprawdź, czy działa na Macu.",
+  "f56c3c8063f24b53": "Nie można odczytać danych z Foundry",
+  "ca4c9a2f87404e30": "Maszyny",
+  "aaed7473fa27f4f7": "Okres",
+  "f5fbdebd9d0cfc73": "Zostało",
+  "070eb7485f679cb5": "Reset",
+  "a2e6b6c07f827b70": "RAM",
+  "fce13be3a5d09dba": "Temp.",
+  "b2b1d2fb11481e7d": "GPU"
 }

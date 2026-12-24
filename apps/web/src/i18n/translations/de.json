@@ -22970,5 +22970,58 @@
   "1cc79050d4344c88": "{status, select, inProgress {Diskussionschat wird geführt} completed {Diskussionschat geführt} failed {Diskussionschat konnte nicht geführt werden} declined {Führen des Diskussionschats abgelehnt} stopped {Führen des Diskussionschats abgebrochen} other {Diskussionschat wird geführt}}",
   "c2470cc147d1cd30": "{status, select, inProgress {Diskussionschat wird gestartet} completed {Diskussionschat gestartet} failed {Diskussionschat konnte nicht gestartet werden} declined {Start des Diskussionschats abgelehnt} stopped {Start des Diskussionschats abgebrochen} other {Diskussionschat wird gestartet}}",
   "a7f4fb9876294fbc": "{status, select, inProgress {Nachricht an Diskussionschat wird gesendet} completed {Nachricht an Diskussionschat gesendet} failed {Nachricht an Diskussionschat konnte nicht gesendet werden} declined {Senden der Nachricht an den Diskussionschat abgelehnt} stopped {Senden der Nachricht an den Diskussionschat abgebrochen} other {Nachricht an Diskussionschat wird gesendet}}",
-  "2e3e9163cd6d317b": "{status, select, inProgress {Diskussionschat wird fortgesetzt} completed {Diskussionschat fortgesetzt} failed {Diskussionschat konnte nicht fortgesetzt werden} declined {Fortsetzen des Diskussionschats abgelehnt} stopped {Fortsetzen des Diskussionschats abgebrochen} other {Diskussionschat wird fortgesetzt}}"
+  "2e3e9163cd6d317b": "{status, select, inProgress {Diskussionschat wird fortgesetzt} completed {Diskussionschat fortgesetzt} failed {Diskussionschat konnte nicht fortgesetzt werden} declined {Fortsetzen des Diskussionschats abgelehnt} stopped {Fortsetzen des Diskussionschats abgebrochen} other {Diskussionschat wird fortgesetzt}}",
+  "e3e888dc3c265898": "Der Konten-Proxy antwortet nicht",
+  "39524717fe246ea4": "Chats mit diesen Konten können fehlschlagen.",
+  "82ec5844a645f920": "Keine Daten",
+  "50ed2e046563f5ad": "Keine Limits gemeldet",
+  "0252bf89fc49c890": "Aus",
+  "cb81967c0bc36f12": "Anmeldung nötig",
+  "9a8534c8e2ca9b28": "Limitiert",
+  "5553c5d7424624d2": [["model"], " limitiert"],
+  "193b36f0ba9ac98d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Modell limitiert"],
+        "other": [["count"], " Modelle limitiert"]
+      }
+    ]
+  ],
+  "03c7fc2741a0c5c9": "Warten auf neue Werte",
+  "145f090a28feb37b": ["Zurücksetzung ", ["time"], ", in ", ["duration"]],
+  "51a78111f9b7e7e4": ["Zuletzt gesehen: ", ["time"]],
+  "796f172fbda522f1": ["Läuft seit ", ["duration"]],
+  "8633e04adfe253d7": "Sehr heiß",
+  "dc0465e33168298d": "Heiß",
+  "0cf5973b5bc833de": "Prozessor",
+  "e6b02a32a5a3ff17": [["used"], " von ", ["total"], " Kernen"],
+  "048e3f57190ed76a": [["used"], " von ", ["total"], " GB"],
+  "84b0644bf021f5a1": "Grafik",
+  "7bae4f613dcbd51c": "Neustart nötig",
+  "b404c8b19cf25b21": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " inaktives Projekt"],
+        "other": [["count"], " inaktive Projekte"]
+      }
+    ]
+  ],
+  "d9453c08b46caa92": "T3 Code App",
+  "2cccc78d64e523e8": "Alles andere",
+  "c05504dd7359189a": [["cores"], " Kerne"],
+  "37666f923f5c0a7b": ["Stand ", ["time"]],
+  "7ff58a054b8e5158": "Foundry antwortet nicht",
+  "5ec34fec3de24dd5": "Prüfe, ob es auf dem Mac läuft.",
+  "f56c3c8063f24b53": "Die Werte von Foundry sind nicht lesbar",
+  "ca4c9a2f87404e30": "Rechner",
+  "aaed7473fa27f4f7": "Fenster",
+  "f5fbdebd9d0cfc73": "Übrig",
+  "070eb7485f679cb5": "Reset",
+  "a2e6b6c07f827b70": "RAM",
+  "fce13be3a5d09dba": "Temp.",
+  "b2b1d2fb11481e7d": "GPU"
 }

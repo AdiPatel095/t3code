@@ -23013,5 +23013,58 @@
   "1cc79050d4344c88": "{status, select, inProgress {Animation d’une discussion de groupe en cours} completed {Discussion de groupe animée} failed {Impossible d’animer une discussion de groupe} declined {Animation d’une discussion de groupe refusée} stopped {Animation d’une discussion de groupe interrompue} other {Animation d’une discussion de groupe en cours}}",
   "c2470cc147d1cd30": "{status, select, inProgress {Lancement d’une discussion de groupe en cours} completed {Discussion de groupe lancée} failed {Impossible de lancer une discussion de groupe} declined {Lancement d’une discussion de groupe refusé} stopped {Lancement d’une discussion de groupe interrompu} other {Lancement d’une discussion de groupe en cours}}",
   "a7f4fb9876294fbc": "{status, select, inProgress {Envoi d’un message à une discussion de groupe en cours} completed {Message envoyé à une discussion de groupe} failed {Impossible d’envoyer un message à une discussion de groupe} declined {Envoi d’un message à une discussion de groupe refusé} stopped {Envoi d’un message à une discussion de groupe interrompu} other {Envoi d’un message à une discussion de groupe en cours}}",
-  "2e3e9163cd6d317b": "{status, select, inProgress {Reprise d’une discussion de groupe en cours} completed {Discussion de groupe reprise} failed {Impossible de continuer une discussion de groupe} declined {Reprise d’une discussion de groupe refusée} stopped {Reprise d’une discussion de groupe interrompue} other {Reprise d’une discussion de groupe en cours}}"
+  "2e3e9163cd6d317b": "{status, select, inProgress {Reprise d’une discussion de groupe en cours} completed {Discussion de groupe reprise} failed {Impossible de continuer une discussion de groupe} declined {Reprise d’une discussion de groupe refusée} stopped {Reprise d’une discussion de groupe interrompue} other {Reprise d’une discussion de groupe en cours}}",
+  "e3e888dc3c265898": "Le proxy des comptes ne répond pas",
+  "39524717fe246ea4": "Les discussions qui utilisent ces comptes peuvent échouer.",
+  "82ec5844a645f920": "Aucune donnée",
+  "50ed2e046563f5ad": "Aucune limite signalée",
+  "0252bf89fc49c890": "Éteint",
+  "cb81967c0bc36f12": "Connexion requise",
+  "9a8534c8e2ca9b28": "Limité",
+  "5553c5d7424624d2": [["model"], " limité"],
+  "193b36f0ba9ac98d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " modèle limité"],
+        "other": [["count"], " modèles limités"]
+      }
+    ]
+  ],
+  "03c7fc2741a0c5c9": "En attente de nouveaux chiffres",
+  "145f090a28feb37b": ["Réinitialisation ", ["time"], ", dans ", ["duration"]],
+  "51a78111f9b7e7e4": ["Vu pour la dernière fois : ", ["time"]],
+  "796f172fbda522f1": ["En marche : ", ["duration"]],
+  "8633e04adfe253d7": "Très chaud",
+  "dc0465e33168298d": "Chaud",
+  "0cf5973b5bc833de": "Processeur",
+  "e6b02a32a5a3ff17": [["used"], " sur ", ["total"], " cœurs"],
+  "048e3f57190ed76a": [["used"], " sur ", ["total"], " GB"],
+  "84b0644bf021f5a1": "Graphismes",
+  "7bae4f613dcbd51c": "Redémarrage requis",
+  "b404c8b19cf25b21": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " projet inactif"],
+        "other": [["count"], " projets inactifs"]
+      }
+    ]
+  ],
+  "d9453c08b46caa92": "App T3 Code",
+  "2cccc78d64e523e8": "Tout le reste",
+  "c05504dd7359189a": [["cores"], " cœurs"],
+  "37666f923f5c0a7b": ["À ", ["time"]],
+  "7ff58a054b8e5158": "Foundry ne répond pas",
+  "5ec34fec3de24dd5": "Vérifiez qu’il est lancé sur le Mac.",
+  "f56c3c8063f24b53": "Impossible de lire les chiffres de Foundry",
+  "ca4c9a2f87404e30": "Machines",
+  "aaed7473fa27f4f7": "Période",
+  "f5fbdebd9d0cfc73": "Reste",
+  "070eb7485f679cb5": "Réinit.",
+  "a2e6b6c07f827b70": "RAM",
+  "fce13be3a5d09dba": "Temp.",
+  "b2b1d2fb11481e7d": "GPU"
 }

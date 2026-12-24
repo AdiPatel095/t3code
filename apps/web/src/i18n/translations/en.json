@@ -22610,5 +22610,58 @@
   "1cc79050d4344c88": "{status, select, inProgress {Running a panel chat} completed {Ran a panel chat} failed {Failed to run a panel chat} declined {Declined to run a panel chat} stopped {Stopped running a panel chat} other {Running a panel chat}}",
   "c2470cc147d1cd30": "{status, select, inProgress {Starting a panel chat} completed {Started a panel chat} failed {Failed to start a panel chat} declined {Declined to start a panel chat} stopped {Stopped starting a panel chat} other {Starting a panel chat}}",
   "a7f4fb9876294fbc": "{status, select, inProgress {Messaging a panel chat} completed {Messaged a panel chat} failed {Failed to message a panel chat} declined {Declined to message a panel chat} stopped {Stopped messaging a panel chat} other {Messaging a panel chat}}",
-  "2e3e9163cd6d317b": "{status, select, inProgress {Continuing a panel chat} completed {Continued a panel chat} failed {Failed to continue a panel chat} declined {Declined to continue a panel chat} stopped {Stopped continuing a panel chat} other {Continuing a panel chat}}"
+  "2e3e9163cd6d317b": "{status, select, inProgress {Continuing a panel chat} completed {Continued a panel chat} failed {Failed to continue a panel chat} declined {Declined to continue a panel chat} stopped {Stopped continuing a panel chat} other {Continuing a panel chat}}",
+  "e3e888dc3c265898": "The account proxy isn’t answering",
+  "39524717fe246ea4": "Chats that use these accounts may fail.",
+  "82ec5844a645f920": "No data",
+  "50ed2e046563f5ad": "No limits reported",
+  "0252bf89fc49c890": "Off",
+  "cb81967c0bc36f12": "Sign-in needed",
+  "9a8534c8e2ca9b28": "Limited",
+  "5553c5d7424624d2": [["model"], " limited"],
+  "193b36f0ba9ac98d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " model limited"],
+        "other": [["count"], " models limited"]
+      }
+    ]
+  ],
+  "03c7fc2741a0c5c9": "Waiting for new numbers",
+  "145f090a28feb37b": ["Resets ", ["time"], ", in ", ["duration"]],
+  "51a78111f9b7e7e4": ["Last seen ", ["time"]],
+  "796f172fbda522f1": ["Up ", ["duration"]],
+  "8633e04adfe253d7": "Very hot",
+  "dc0465e33168298d": "Hot",
+  "0cf5973b5bc833de": "Processor",
+  "e6b02a32a5a3ff17": [["used"], " of ", ["total"], " cores"],
+  "048e3f57190ed76a": [["used"], " of ", ["total"], " GB"],
+  "84b0644bf021f5a1": "Graphics",
+  "7bae4f613dcbd51c": "Needs a restart",
+  "b404c8b19cf25b21": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " idle project"],
+        "other": [["count"], " idle projects"]
+      }
+    ]
+  ],
+  "d9453c08b46caa92": "T3 Code app",
+  "2cccc78d64e523e8": "Everything else",
+  "c05504dd7359189a": [["cores"], " cores"],
+  "37666f923f5c0a7b": ["As of ", ["time"]],
+  "7ff58a054b8e5158": "Foundry isn’t answering",
+  "5ec34fec3de24dd5": "Check that it’s running on the Mac.",
+  "f56c3c8063f24b53": "Can’t read Foundry’s numbers",
+  "ca4c9a2f87404e30": "Machines",
+  "aaed7473fa27f4f7": "Window",
+  "f5fbdebd9d0cfc73": "Left",
+  "070eb7485f679cb5": "Resets",
+  "a2e6b6c07f827b70": "RAM",
+  "fce13be3a5d09dba": "Temp",
+  "b2b1d2fb11481e7d": "GPU"
 }

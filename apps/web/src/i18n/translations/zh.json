@@ -21368,5 +21368,56 @@
   "1cc79050d4344c88": "{status, select, inProgress {正在开展小组讨论} completed {已开展小组讨论} failed {未能开展小组讨论} declined {已拒绝开展小组讨论} stopped {已停止开展小组讨论} other {正在开展小组讨论}}",
   "c2470cc147d1cd30": "{status, select, inProgress {正在发起小组讨论} completed {已发起小组讨论} failed {未能发起小组讨论} declined {已拒绝发起小组讨论} stopped {已停止发起小组讨论} other {正在发起小组讨论}}",
   "a7f4fb9876294fbc": "{status, select, inProgress {正在向小组讨论发送消息} completed {已向小组讨论发送消息} failed {未能向小组讨论发送消息} declined {已拒绝向小组讨论发送消息} stopped {已停止向小组讨论发送消息} other {正在向小组讨论发送消息}}",
-  "2e3e9163cd6d317b": "{status, select, inProgress {正在继续小组讨论} completed {已继续小组讨论} failed {未能继续小组讨论} declined {已拒绝继续小组讨论} stopped {已停止继续小组讨论} other {正在继续小组讨论}}"
+  "2e3e9163cd6d317b": "{status, select, inProgress {正在继续小组讨论} completed {已继续小组讨论} failed {未能继续小组讨论} declined {已拒绝继续小组讨论} stopped {已停止继续小组讨论} other {正在继续小组讨论}}",
+  "e3e888dc3c265898": "账户代理没有响应",
+  "39524717fe246ea4": "使用这些账户的聊天可能会失败。",
+  "82ec5844a645f920": "无数据",
+  "50ed2e046563f5ad": "未报告限额",
+  "0252bf89fc49c890": "关闭",
+  "cb81967c0bc36f12": "需要登录",
+  "9a8534c8e2ca9b28": "受限",
+  "5553c5d7424624d2": [["model"], " 受限"],
+  "193b36f0ba9ac98d": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 个模型受限"]
+      }
+    ]
+  ],
+  "03c7fc2741a0c5c9": "等待新数据",
+  "145f090a28feb37b": [["time"], " 重置，还有 ", ["duration"]],
+  "51a78111f9b7e7e4": ["上次在线：", ["time"]],
+  "796f172fbda522f1": ["已运行 ", ["duration"]],
+  "8633e04adfe253d7": "非常热",
+  "dc0465e33168298d": "较热",
+  "0cf5973b5bc833de": "处理器",
+  "e6b02a32a5a3ff17": [["used"], " / ", ["total"], " 核"],
+  "048e3f57190ed76a": [["used"], " / ", ["total"], " GB"],
+  "84b0644bf021f5a1": "图形",
+  "7bae4f613dcbd51c": "需要重启",
+  "b404c8b19cf25b21": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 个空闲项目"]
+      }
+    ]
+  ],
+  "d9453c08b46caa92": "T3 Code 应用",
+  "2cccc78d64e523e8": "其他",
+  "c05504dd7359189a": [["cores"], " 核"],
+  "37666f923f5c0a7b": ["截至 ", ["time"]],
+  "7ff58a054b8e5158": "Foundry 没有响应",
+  "5ec34fec3de24dd5": "请检查它是否正在 Mac 上运行。",
+  "f56c3c8063f24b53": "无法读取 Foundry 的数据",
+  "ca4c9a2f87404e30": "机器",
+  "aaed7473fa27f4f7": "周期",
+  "f5fbdebd9d0cfc73": "剩余",
+  "070eb7485f679cb5": "重置",
+  "a2e6b6c07f827b70": "内存",
+  "fce13be3a5d09dba": "温度",
+  "b2b1d2fb11481e7d": "GPU"
 }

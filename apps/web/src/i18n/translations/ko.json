@@ -21743,5 +21743,56 @@
   "1cc79050d4344c88": "{status, select, inProgress {패널 채팅 실행 중} completed {패널 채팅을 실행했습니다} failed {패널 채팅을 실행하지 못했습니다} declined {패널 채팅 실행을 거절했습니다} stopped {패널 채팅 실행을 중단했습니다} other {패널 채팅 실행 중}}",
   "c2470cc147d1cd30": "{status, select, inProgress {패널 채팅 시작 중} completed {패널 채팅을 시작했습니다} failed {패널 채팅을 시작하지 못했습니다} declined {패널 채팅 시작을 거절했습니다} stopped {패널 채팅 시작을 중단했습니다} other {패널 채팅 시작 중}}",
   "a7f4fb9876294fbc": "{status, select, inProgress {패널 채팅에 메시지 전송 중} completed {패널 채팅에 메시지를 보냈습니다} failed {패널 채팅에 메시지를 보내지 못했습니다} declined {패널 채팅으로 메시지 전송을 거절했습니다} stopped {패널 채팅으로 메시지 전송을 중단했습니다} other {패널 채팅에 메시지 전송 중}}",
-  "2e3e9163cd6d317b": "{status, select, inProgress {패널 채팅을 계속하는 중} completed {패널 채팅을 계속했습니다} failed {패널 채팅을 계속하지 못했습니다} declined {패널 채팅 계속하기를 거절했습니다} stopped {패널 채팅 계속하기를 중단했습니다} other {패널 채팅을 계속하는 중}}"
+  "2e3e9163cd6d317b": "{status, select, inProgress {패널 채팅을 계속하는 중} completed {패널 채팅을 계속했습니다} failed {패널 채팅을 계속하지 못했습니다} declined {패널 채팅 계속하기를 거절했습니다} stopped {패널 채팅 계속하기를 중단했습니다} other {패널 채팅을 계속하는 중}}",
+  "e3e888dc3c265898": "계정 프록시가 응답하지 않음",
+  "39524717fe246ea4": "이 계정을 사용하는 채팅이 실패할 수 있습니다.",
+  "82ec5844a645f920": "데이터 없음",
+  "50ed2e046563f5ad": "보고된 한도 없음",
+  "0252bf89fc49c890": "꺼짐",
+  "cb81967c0bc36f12": "로그인 필요",
+  "9a8534c8e2ca9b28": "한도 도달",
+  "5553c5d7424624d2": [["model"], " 제한됨"],
+  "193b36f0ba9ac98d": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["모델 ", ["count"], "개 제한됨"]
+      }
+    ]
+  ],
+  "03c7fc2741a0c5c9": "새 수치를 기다리는 중",
+  "145f090a28feb37b": [["time"], "에 재설정, ", ["duration"], " 후"],
+  "51a78111f9b7e7e4": ["마지막 확인: ", ["time"]],
+  "796f172fbda522f1": ["가동 시간 ", ["duration"]],
+  "8633e04adfe253d7": "매우 뜨거움",
+  "dc0465e33168298d": "뜨거움",
+  "0cf5973b5bc833de": "프로세서",
+  "e6b02a32a5a3ff17": ["코어 ", ["used"], "/", ["total"]],
+  "048e3f57190ed76a": [["used"], "/", ["total"], " GB"],
+  "84b0644bf021f5a1": "그래픽",
+  "7bae4f613dcbd51c": "재시작 필요",
+  "b404c8b19cf25b21": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["유휴 프로젝트 ", ["count"], "개"]
+      }
+    ]
+  ],
+  "d9453c08b46caa92": "T3 Code 앱",
+  "2cccc78d64e523e8": "그 외 모두",
+  "c05504dd7359189a": ["코어 ", ["cores"]],
+  "37666f923f5c0a7b": [["time"], " 기준"],
+  "7ff58a054b8e5158": "Foundry가 응답하지 않습니다",
+  "5ec34fec3de24dd5": "Mac에서 실행 중인지 확인하세요.",
+  "f56c3c8063f24b53": "Foundry의 수치를 읽을 수 없습니다",
+  "ca4c9a2f87404e30": "머신",
+  "aaed7473fa27f4f7": "기간",
+  "f5fbdebd9d0cfc73": "잔여",
+  "070eb7485f679cb5": "초기화",
+  "a2e6b6c07f827b70": "RAM",
+  "fce13be3a5d09dba": "온도",
+  "b2b1d2fb11481e7d": "GPU"
 }

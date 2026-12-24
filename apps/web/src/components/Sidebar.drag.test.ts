@@ -279,9 +279,9 @@ describe("sidebar drag projection", () => {
       "a",
       "s2",
     );
-    expect(result.get(sidebarMarkerId("settled-header"))?.y).toBe(-46);
-    expect(result.get("s1")?.y).toBe(-46);
-    expect(result.get("s2")?.y).toBe(-9);
+    expect(result.get(sidebarMarkerId("settled-header"))).toEqual(stationary);
+    expect(result.get("s1")).toEqual(stationary);
+    expect(result.get("s2")?.y).toBe(37);
   });
 
   it.each([["a1", 83]] as const)(
@@ -299,7 +299,7 @@ describe("sidebar drag projection", () => {
       const result = preview({ items, settledOrder: [], settledExpanded: true }, "s", over);
       expect(result.get("a1")?.y).toBe(firstOffset);
       expect(result.get("a2")?.y).toBe(83);
-      expect(result.get(sidebarMarkerId("settled-header"))?.y).toBe(83);
+      expect(result.get(sidebarMarkerId("settled-header"))).toEqual(stationary);
     },
   );
 

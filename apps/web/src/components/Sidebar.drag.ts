@@ -40,10 +40,31 @@ export function createSidebarCollisionDetection(
   let previousPointerY = options.activationY;
   let boundarySection: "pinned" | "active" | undefined;
   return (args) => {
-    let collisions = closestCenter(args);
     const pointer = args.pointerCoordinates;
     const items = options.items;
     const source = items?.find((item) => item.kind === "thread" && item.key === args.active.id);
+    // The dragged row is clipped to its own viewport. Across the divider the
+    // pointer, not the row's clamped center, identifies the destination.
+    const settledId = sidebarMarkerId("settled-header");
+    const header = args.droppableContainers.find((container) => container.id === settledId)?.node
+      .current;
+    const settled = header?.getBoundingClientRect();
+    const fromSettled = source?.kind === "thread" && source.section === "settled";
+    if (
+      pointer &&
+      settled &&
+      pointer.y >= settled.top &&
+      !fromSettled &&
+      isValidTarget(settledId)
+    ) {
+      const bottom = header?.closest("[data-sidebar-thread-lists]")?.getBoundingClientRect().bottom;
+      return bottom !== undefined && pointer.y >= bottom ? [] : [{ id: settledId }];
+    }
+    let collisions = closestCenter(
+      fromSettled && pointer && settled && pointer.y < settled.top
+        ? { ...args, collisionRect: { ...args.collisionRect, top: pointer.y, height: 0 } }
+        : args,
+    );
     const boundary = args.droppableContainers
       .find((container) => container.id === sidebarMarkerId("pinned-divider"))
       ?.node.current?.querySelector(".sidebar-drag-boundary-label")
@@ -188,6 +209,7 @@ export function createSidebarSortingStrategy(input: {
       marker("snoozed-header");
       projected.push(...groups.snoozed);
     }
+    const mainCount = projected.length;
     marker("settled-header");
     section("settled");
     const heights = projected.map((item) => {
@@ -211,17 +233,25 @@ export function createSidebarSortingStrategy(input: {
     const firstShelf = items.findIndex(isShelfHeader);
     const shelfRect = rects[firstShelf];
     const beforeShelf = rects[firstShelf - 1];
-    const lastRect = rects.at(-1);
+    const settledIndex = indices.get(sidebarMarkerId("settled-header")) ?? items.length;
+    const lastRect = rects[settledIndex - 1];
     let shelfSpace =
       shelfRect && beforeShelf && lastRect && shelfRect.top > beforeShelf.bottom + 1
         ? Math.max(
             0,
-            lastRect.bottom - rects[0].top - heights.reduce((sum, height) => sum + height + 1, -1),
+            lastRect.bottom -
+              rects[0].top -
+              heights.slice(0, mainCount).reduce((sum, height) => sum + height + 1, -1),
           )
         : 0;
     const result = items.map(() => hidden);
     let top = rects[0].top;
     for (const [projectedIndex, item] of projected.entries()) {
+      if (item.kind === "marker" && item.marker === "settled-header") {
+        result[settledIndex] = stationary;
+        top = rects[settledIndex + 1]?.top ?? top;
+        continue;
+      }
       if (isShelfHeader(item)) {
         top += shelfSpace;
         shelfSpace = 0;

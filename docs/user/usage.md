@@ -43,6 +43,10 @@ Usage aggregates history across Codex, Claude Code, Grok Build, OpenCode, Antigr
   - Pure API-key accounts generally do not report subscription limits.
 - **Mobile widget**: Add the **Subscription usage** widget on iOS or Android to monitor Codex and Claude quotas from your home screen.
 
+## Show Foundry's limits and machines
+
+If you run the Foundry monitor, **Usage → Limits** can show the accounts it watches, and a **Machines** tab shows how busy and how warm each computer is. Put the address of Foundry's feed in `<t3-home>/userdata/foundry-feed-origin` on each computer that runs T3 Code, for example `http://127.0.0.1:8445`, then open Usage again. Only devices with full access see these numbers. Delete the file to go back to T3 Code's own limits.
+
 ## Connect a CLIProxyAPI hub
 
 Open **Settings → Providers → Usage providers → Add hub**, choose the environment, and enter the hub URL and management key. Pools Codex, Claude, and Grok accounts under **Usage → Limits** (including Codex **Use reset**). Configure the provider's endpoint to the same URL if you want threads to display that hub's limits.

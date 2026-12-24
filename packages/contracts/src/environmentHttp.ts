@@ -1109,6 +1109,23 @@ class EnvironmentWebhooksHttpApi extends HttpApiGroup.make("webhooks")
   .add(HttpApiEndpoint.get("webhookGet", WEBHOOK_PATH, webhookEndpoint))
   .annotate(HttpApi.RedactedNames, { params: ["token"] }) {}
 
+export const FOUNDRY_FEED_MAX_LENGTH = 1_000_000;
+
+/** Foundry's feed as its own server sent it: `off` without an address, `silent` when it fails. */
+export const FoundryFeedAnswer = Schema.Union([
+  Schema.Struct({ status: Schema.Literals(["off", "silent"]) }),
+  Schema.Struct({ status: Schema.Literal("ok"), feed: Schema.Json }),
+]);
+export type FoundryFeedAnswer = typeof FoundryFeedAnswer.Type;
+
+export class EnvironmentFoundryHttpApi extends HttpApiGroup.make("foundry").add(
+  HttpApiEndpoint.get("feed", "/api/foundry/feed", {
+    headers: OptionalBearerHeaders,
+    success: FoundryFeedAnswer,
+    error: EnvironmentScopedOperationErrors,
+  }).middleware(EnvironmentAuthenticatedAuth),
+) {}
+
 export class EnvironmentHttpApi extends HttpApi.make("environment")
   .add(EnvironmentMetadataHttpApi)
   .add(EnvironmentAuthHttpApi)
@@ -1119,4 +1136,5 @@ export class EnvironmentHttpApi extends HttpApi.make("environment")
   .add(EnvironmentVoiceHttpApi)
   .add(EnvironmentConnectHttpApi)
   .add(EnvironmentWebhooksHttpApi)
-  .add(EnvironmentPeerLinkHttpApi) {}
+  .add(EnvironmentPeerLinkHttpApi)
+  .add(EnvironmentFoundryHttpApi) {}

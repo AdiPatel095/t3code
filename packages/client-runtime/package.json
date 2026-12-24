@@ -375,6 +375,10 @@
       "types": "./src/state/connectMcpApproval.ts",
       "default": "./src/state/connectMcpApproval.ts"
     },
+    "./state/foundryFeed": {
+      "types": "./src/state/foundryFeed.ts",
+      "default": "./src/state/foundryFeed.ts"
+    },
     "./state/peerPairingCode": {
       "types": "./src/state/peerPairingCode.ts",
       "default": "./src/state/peerPairingCode.ts"
